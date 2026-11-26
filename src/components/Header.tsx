@@ -1,0 +1,127 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Menu, ShoppingBag, X } from "lucide-react";
+import { useCart } from "@/context/CartContext";
+
+const links = [
+  { href: "/", label: "Home" },
+  { href: "/shop", label: "Shop" },
+  { href: "/referral", label: "Referral Program" },
+  { href: "/partner", label: "Partner" },
+  { href: "/admin", label: "Admin" },
+];
+
+export function Header() {
+  const pathname = usePathname();
+  const { count } = useCart();
+  const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll);
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => setOpen(false), [pathname]);
+
+  return (
+    <header
+      className={`sticky top-0 z-40 transition-all duration-300 ${
+        scrolled ? "glass border-b border-white/5 py-2" : "bg-transparent py-4"
+      }`}
+    >
+      <div className="container-x flex items-center justify-between gap-4 px-5 md:px-8">
+        <Link href="/" className="flex items-center gap-3">
+          <span className="relative h-11 w-11 overflow-hidden rounded-full gold-border">
+            <Image
+              src="/snn-logo.jpeg"
+              alt="SNN Digital"
+              fill
+              className="object-cover"
+              sizes="44px"
+              priority
+            />
+          </span>
+          <span className="leading-tight">
+            <span className="block font-display text-xl tracking-wide gold-text">
+              SNN DIGITAL
+            </span>
+            <span className="hidden text-[11px] uppercase tracking-[0.18em] text-muted sm:block">
+              Shop · Refer · Earn · Grow
+            </span>
+          </span>
+        </Link>
+
+        <nav className="hidden items-center gap-1 lg:flex">
+          {links.map((link) => {
+            const active =
+              link.href === "/"
+                ? pathname === "/"
+                : pathname.startsWith(link.href);
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                className={`rounded-full px-3.5 py-2 text-sm transition ${
+                  active
+                    ? "bg-gold-500/15 text-gold-400"
+                    : "text-silver/80 hover:bg-white/5 hover:text-white"
+                }`}
+              >
+                {link.label}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          <Link href="/login" className="btn-outline !px-3.5 !py-2 text-sm">
+            Login
+          </Link>
+          <Link
+            href="/cart"
+            className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5"
+            aria-label="Cart"
+          >
+            <ShoppingBag size={18} />
+            {count > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1 text-[11px] font-bold text-white">
+                {count}
+              </span>
+            )}
+          </Link>
+          <button
+            type="button"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5 lg:hidden"
+            onClick={() => setOpen((v) => !v)}
+            aria-label="Menu"
+          >
+            {open ? <X size={18} /> : <Menu size={18} />}
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <div className="glass mt-2 border-y border-white/5 px-5 py-4 lg:hidden">
+          <div className="flex flex-col gap-1">
+            {links.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="rounded-xl px-3 py-3 text-sm text-silver/90 hover:bg-white/5"
+              >
+                {link.label}
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}
