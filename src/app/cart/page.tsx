@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { FadeUp } from "@/components/Motion";
-import { formatINR } from "@/lib/data";
+import { formatINR } from "@/lib/store/schema";
 
 export default function CartPage() {
   const { items, subtotal, setQty, remove, clear } = useCart();
@@ -14,7 +14,7 @@ export default function CartPage() {
       <div className="container-x max-w-4xl">
         <FadeUp>
           <h1 className="font-display text-5xl text-silver">Cart</h1>
-          <p className="mt-2 text-muted">Demo checkout — payment gateway comes after confirmation.</p>
+          <p className="mt-2 text-muted">Review items, then continue to secure checkout.</p>
         </FadeUp>
 
         {items.length === 0 ? (
@@ -71,9 +71,9 @@ export default function CartPage() {
                 <span className="font-semibold text-white">{formatINR(subtotal)}</span>
               </div>
               <p className="mt-2 text-xs text-muted">Taxes & shipping confirmed at launch.</p>
-              <button type="button" className="btn-gold mt-6 w-full">
-                Demo checkout
-              </button>
+              <Link href="/checkout" className="btn-gold mt-6 w-full">
+                Checkout
+              </Link>
               <button
                 type="button"
                 onClick={clear}

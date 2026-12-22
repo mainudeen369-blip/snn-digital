@@ -287,13 +287,7 @@ export const adminWithdrawals = [
   },
 ];
 
-export function formatINR(n: number) {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(n);
-}
+export { formatINR } from "@/lib/store/schema";
 
 export function getProduct(slug: string) {
   return products.find((p) => p.slug === slug);

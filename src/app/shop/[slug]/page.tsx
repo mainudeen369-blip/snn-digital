@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, ShieldCheck, Truck } from "lucide-react";
 import { useCart } from "@/context/CartContext";
+import { useStore } from "@/context/StoreContext";
 import { FadeUp } from "@/components/Motion";
-import { formatINR, getProduct } from "@/lib/data";
+import { formatINR } from "@/lib/store/schema";
 
 export default function ProductDetailPage() {
   const params = useParams<{ slug: string }>();
-  const product = getProduct(params.slug);
+  const { activeProducts } = useStore();
+  const product = activeProducts.find((entry) => entry.slug === params.slug);
   const { add } = useCart();
 
   if (!product) {

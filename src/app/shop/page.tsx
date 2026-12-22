@@ -4,25 +4,28 @@ import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { ProductCard } from "@/components/ProductCard";
 import { FadeUp } from "@/components/Motion";
-import { products } from "@/lib/data";
-
-const categories = ["All", ...Array.from(new Set(products.map((p) => p.category)))];
+import { useStore } from "@/context/StoreContext";
 
 export default function ShopPage() {
+  const { activeProducts } = useStore();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
+  const categories = [
+    "All",
+    ...Array.from(new Set(activeProducts.map((product) => product.category))),
+  ];
 
   const filtered = useMemo(() => {
-    return products.filter((p) => {
-      const matchesCategory = category === "All" || p.category === category;
+    return activeProducts.filter((product) => {
+      const matchesCategory = category === "All" || product.category === category;
       const q = query.trim().toLowerCase();
       const matchesQuery =
         !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.short.toLowerCase().includes(q);
+        product.name.toLowerCase().includes(q) ||
+        product.short.toLowerCase().includes(q);
       return matchesCategory && matchesQuery;
     });
-  }, [query, category]);
+  }, [activeProducts, query, category]);
 
   return (
     <div className="section-pad pt-10">
@@ -33,9 +36,8 @@ export default function ShopPage() {
           </p>
           <h1 className="mt-2 font-display text-5xl text-silver">Shop</h1>
           <p className="mt-3 max-w-xl text-muted">
-            Demo product catalogue with searchable categories. Initial featured
-            purchase discussed at ₹2,499 — final SKU details pending client
-            confirmation.
+            Live product catalogue. Prices, stock and availability are managed
+            from Admin.
           </p>
         </FadeUp>
 

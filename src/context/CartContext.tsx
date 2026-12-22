@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Product } from "@/lib/data";
+import type { Product } from "@/lib/store/schema";
 
 export type CartItem = {
   product: Product;

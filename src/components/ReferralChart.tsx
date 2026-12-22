@@ -1,9 +1,13 @@
 "use client";
 
-import { referralLevelsPublic } from "@/lib/data";
+import { useStore } from "@/context/StoreContext";
 import { FadeUp } from "@/components/Motion";
 
 export function ReferralChart() {
+  const { config } = useStore();
+  const levels = config.referral.levels;
+  const networkTotal = "11,11,110 people";
+
   return (
     <div className="relative overflow-hidden rounded-[2rem] glass gold-border p-6 md:p-10">
       <div className="absolute inset-0 grid-fade opacity-40" />
@@ -16,13 +20,12 @@ export function ReferralChart() {
             People counts only — no payout figures
           </h3>
           <p className="mt-3 text-sm leading-relaxed text-muted">
-            Progression depends on qualification, verification and published
-            program terms. This chart is not an income promise.
+            {config.referral.disclaimer}
           </p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {referralLevelsPublic.map((level, i) => (
+          {levels.map((level, i) => (
             <FadeUp key={level.level} delay={i * 0.06}>
               <div className="relative overflow-hidden rounded-2xl border border-white/8 bg-navy-950/50 p-5">
                 <div className="absolute -right-6 -top-6 h-20 w-20 rounded-full bg-emerald-500/10 blur-xl" />
@@ -39,7 +42,7 @@ export function ReferralChart() {
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gold-500/25 bg-gold-500/5 px-5 py-4">
           <div>
             <p className="text-xs uppercase tracking-[0.16em] text-gold-400">Network total</p>
-            <p className="font-display text-3xl text-silver">11,11,110 people</p>
+            <p className="font-display text-3xl text-silver">{networkTotal}</p>
           </div>
           <p className="max-w-sm text-sm text-muted">
             Level 1 capped at 10 direct referrals. Later levels unlock only after

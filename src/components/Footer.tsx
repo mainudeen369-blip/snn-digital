@@ -1,15 +1,18 @@
+"use client";
+
 import Link from "next/link";
+import { useStore } from "@/context/StoreContext";
 
 export function Footer() {
+  const { config } = useStore();
+
   return (
     <footer className="mt-10 border-t border-white/8 bg-navy-950/70">
       <div className="container-x grid gap-8 px-5 py-12 md:grid-cols-3 md:px-8">
         <div>
-          <p className="font-display text-2xl gold-text">SNN DIGITAL</p>
+          <p className="font-display text-2xl gold-text">{config.brand.name}</p>
           <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted">
-            Premium retail e-commerce with an integrated Referral Earning
-            Program. Demo experience — API & database to follow after client
-            confirmation.
+            {config.brand.footerBlurb}
           </p>
         </div>
         <div>
@@ -34,7 +37,7 @@ export function Footer() {
         </div>
       </div>
       <div className="border-t border-white/5 px-5 py-4 text-center text-xs text-muted">
-        © {new Date().getFullYear()} SNN Digital · Demo build
+        © {new Date().getFullYear()} {config.brand.name}
       </div>
     </footer>
   );

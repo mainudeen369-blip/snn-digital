@@ -1,0 +1,168 @@
+import { mkdir, readFile, writeFile } from "fs/promises";
+import path from "path";
+import { Pool } from "pg";
+import { StoreConfigSchema, type Order, type StoreConfig } from "./schema";
+import { defaultStore } from "./seed";
+
+const STORE_ID = "snn-digital";
+
+function clone<T>(value: T): T {
+  return structuredClone(value);
+}
+
+function parseStore(value: unknown): StoreConfig {
+  return StoreConfigSchema.parse(value);
+}
+
+class FileStore {
+  private filePath =
+    process.env.STORE_FILE || path.join(process.cwd(), ".data", "store.json");
+
+  private async ensure() {
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    try {
+      const raw = await readFile(this.filePath, "utf8");
+      return parseStore(JSON.parse(raw));
+    } catch {
+      const seeded = parseStore({
+        ...clone(defaultStore),
+        updatedAt: new Date().toISOString(),
+      });
+      await writeFile(this.filePath, JSON.stringify(seeded, null, 2), "utf8");
+      return seeded;
+    }
+  }
+
+  async getConfig() {
+    return clone(await this.ensure());
+  }
+
+  async saveConfig(config: StoreConfig) {
+    const next = parseStore({
+      ...config,
+      updatedAt: new Date().toISOString(),
+    });
+    await mkdir(path.dirname(this.filePath), { recursive: true });
+    await writeFile(this.filePath, JSON.stringify(next, null, 2), "utf8");
+    return clone(next);
+  }
+}
+
+function databaseUrl() {
+  return (
+    process.env.DATABASE_URL ||
+    process.env.DATABASE_PRIVATE_URL ||
+    process.env.POSTGRES_URL ||
+    ""
+  );
+}
+
+function needsSsl(connectionString: string) {
+  return (
+    connectionString.includes("sslmode=require") ||
+    connectionString.includes("ondigitalocean.com") ||
+    process.env.NODE_ENV === "production"
+  );
+}
+
+class PostgresStore {
+  private pool: Pool;
+  private ready: Promise<void>;
+
+  constructor(connectionString: string) {
+    this.pool = new Pool({
+      connectionString,
+      ssl: needsSsl(connectionString) ? { rejectUnauthorized: false } : undefined,
+      max: 5,
+    });
+    this.ready = this.init();
+  }
+
+  private async init() {
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS snn_store (
+        id text PRIMARY KEY,
+        payload jsonb NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `);
+    const existing = await this.pool.query(
+      "SELECT id FROM snn_store WHERE id = $1",
+      [STORE_ID],
+    );
+    if (existing.rowCount === 0) {
+      const seeded = parseStore({
+        ...clone(defaultStore),
+        updatedAt: new Date().toISOString(),
+      });
+      await this.pool.query(
+        "INSERT INTO snn_store (id, payload, updated_at) VALUES ($1, $2::jsonb, now())",
+        [STORE_ID, JSON.stringify(seeded)],
+      );
+    }
+  }
+
+  async getConfig() {
+    await this.ready;
+    const result = await this.pool.query(
+      "SELECT payload FROM snn_store WHERE id = $1",
+      [STORE_ID],
+    );
+    return parseStore(result.rows[0].payload);
+  }
+
+  async saveConfig(config: StoreConfig) {
+    await this.ready;
+    const next = parseStore({
+      ...config,
+      updatedAt: new Date().toISOString(),
+    });
+    await this.pool.query(
+      `INSERT INTO snn_store (id, payload, updated_at)
+       VALUES ($1, $2::jsonb, now())
+       ON CONFLICT (id)
+       DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()`,
+      [STORE_ID, JSON.stringify(next)],
+    );
+    return next;
+  }
+}
+
+let fileStore: FileStore | null = null;
+let postgresStore: PostgresStore | null = null;
+
+function getStore() {
+  const url = databaseUrl();
+  if (url) {
+    if (!postgresStore) postgresStore = new PostgresStore(url);
+    return postgresStore;
+  }
+  if (!fileStore) fileStore = new FileStore();
+  return fileStore;
+}
+
+export async function getStoreConfig() {
+  return getStore().getConfig();
+}
+
+export async function saveStoreConfig(config: StoreConfig) {
+  return getStore().saveConfig(config);
+}
+
+export async function addStoreOrder(order: Order) {
+  const config = await getStoreConfig();
+  config.orders = [order, ...config.orders];
+  return saveStoreConfig(config);
+}
+
+export async function updateStoreOrder(orderId: string, patch: Partial<Order>) {
+  const config = await getStoreConfig();
+  config.orders = config.orders.map((order) =>
+    order.id === orderId ? { ...order, ...patch } : order,
+  );
+  return saveStoreConfig(config);
+}
+
+export function storeDriver() {
+  return databaseUrl() ? "postgres" : "file";
+}

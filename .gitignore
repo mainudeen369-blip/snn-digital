@@ -30,6 +30,10 @@ yarn-error.log*
 
 # env files
 .env*
+!.env.example
+
+# local durable store fallback
+.data
 
 # typescript
 *.tsbuildinfo

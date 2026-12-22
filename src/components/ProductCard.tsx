@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { ShoppingBag } from "lucide-react";
-import type { Product } from "@/lib/data";
-import { formatINR } from "@/lib/data";
+import type { Product } from "@/lib/store/schema";
+import { formatINR } from "@/lib/store/schema";
 import { useCart } from "@/context/CartContext";
 
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {

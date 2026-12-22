@@ -15,7 +15,7 @@ import {
 import { ProductCard } from "@/components/ProductCard";
 import { ReferralChart } from "@/components/ReferralChart";
 import { FadeUp, ScaleIn } from "@/components/Motion";
-import { products } from "@/lib/data";
+import { useStore } from "@/context/StoreContext";
 
 const steps = [
   {
@@ -41,7 +41,8 @@ const steps = [
 ];
 
 export default function HomePage() {
-  const featured = products.slice(0, 3);
+  const { config, activeProducts } = useStore();
+  const featured = activeProducts.slice(0, 3);
 
   return (
     <>
@@ -68,7 +69,7 @@ export default function HomePage() {
               transition={{ duration: 0.75, delay: 0.08 }}
               className="mt-5 font-display text-5xl leading-[0.95] tracking-tight md:text-7xl"
             >
-              <span className="gold-text">SNN DIGITAL</span>
+              <span className="gold-text">{config.brand.heroHeadline}</span>
             </motion.h1>
 
             <motion.p
@@ -77,8 +78,7 @@ export default function HomePage() {
               transition={{ duration: 0.7, delay: 0.18 }}
               className="mt-5 max-w-md text-lg text-silver/85 md:text-xl"
             >
-              Shop. Refer. Earn. Grow. — premium retail with a trusted referral
-              journey.
+              {config.brand.heroSubline}
             </motion.p>
 
             <motion.div
@@ -203,11 +203,11 @@ export default function HomePage() {
               <div className="absolute -right-10 -top-10 h-48 w-48 rounded-full bg-gold-500/15 blur-3xl" />
               <div className="relative max-w-xl">
                 <h2 className="font-display text-4xl text-silver md:text-5xl">
-                  Ready to experience the demo?
+                  Ready to shop SNN Digital?
                 </h2>
                 <p className="mt-3 text-muted">
-                  Browse the shop, try the cart, open the partner dashboard, and
-                  preview the admin console — all mock data, no backend yet.
+                  Browse the live catalogue, add products to cart, and manage
+                  prices, stock and payment settings from Admin.
                 </p>
                 <div className="mt-7 flex flex-wrap gap-3">
                   <Link href="/shop" className="btn-gold">
