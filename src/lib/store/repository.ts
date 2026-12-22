@@ -59,10 +59,34 @@ function databaseUrl() {
 
 function needsSsl(connectionString: string) {
   return (
-    connectionString.includes("sslmode=require") ||
+    connectionString.includes("sslmode=") ||
     connectionString.includes("ondigitalocean.com") ||
     process.env.NODE_ENV === "production"
   );
+}
+
+function stripSslQuery(connectionString: string) {
+  try {
+    const url = new URL(connectionString);
+    ["sslmode", "sslcert", "sslkey", "sslrootcert"].forEach((key) => {
+      url.searchParams.delete(key);
+    });
+    return url.toString();
+  } catch {
+    return connectionString
+      .replace(/([?&])sslmode=[^&]*/gi, "$1")
+      .replace(/[?&]$/, "")
+      .replace("?&", "?");
+  }
+}
+
+function sslConfig(connectionString: string) {
+  if (!needsSsl(connectionString)) return undefined;
+  const ca = process.env.DATABASE_CA_CERT || process.env.CA_CERT;
+  if (ca) {
+    return { rejectUnauthorized: true, ca };
+  }
+  return { rejectUnauthorized: false };
 }
 
 class PostgresStore {
@@ -71,8 +95,8 @@ class PostgresStore {
 
   constructor(connectionString: string) {
     this.pool = new Pool({
-      connectionString,
-      ssl: needsSsl(connectionString) ? { rejectUnauthorized: false } : undefined,
+      connectionString: stripSslQuery(connectionString),
+      ssl: sslConfig(connectionString),
       max: 5,
     });
     this.ready = this.init();

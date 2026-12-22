@@ -80,6 +80,11 @@ export default function AdminPage() {
     if (data.authenticated) {
       const storeResponse = await fetch("/api/store", { cache: "no-store" });
       const store = await storeResponse.json();
+      if (!storeResponse.ok) {
+        setError(store.error || "Could not load store data from the database");
+        setDraft(null);
+        return;
+      }
       const { meta: _meta, ...config } = store;
       setDraft(config);
     }
@@ -107,16 +112,20 @@ export default function AdminPage() {
   async function login(event: React.FormEvent) {
     event.preventDefault();
     setLoginError("");
-    const response = await fetch("/api/admin/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
-    });
-    if (!response.ok) {
-      setLoginError("Invalid admin email or password");
-      return;
+    try {
+      const response = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      if (!response.ok) {
+        setLoginError("Invalid admin email or password");
+        return;
+      }
+      await loadSession();
+    } catch {
+      setLoginError("Login failed. Please try again.");
     }
-    await loadSession();
   }
 
   async function logout() {
@@ -208,7 +217,13 @@ export default function AdminPage() {
   }
 
   if (!draft) {
-    return <div className="section-pad text-center text-muted">Loading admin data...</div>;
+    return (
+      <div className="section-pad text-center">
+        <p className="text-muted">
+          {error || "Loading admin data..."}
+        </p>
+      </div>
+    );
   }
 
   return (
