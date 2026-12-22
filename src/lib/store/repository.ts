@@ -103,15 +103,16 @@ class PostgresStore {
   }
 
   private async init() {
+    await this.pool.query(`CREATE SCHEMA IF NOT EXISTS snn`);
     await this.pool.query(`
-      CREATE TABLE IF NOT EXISTS snn_store (
+      CREATE TABLE IF NOT EXISTS snn.store (
         id text PRIMARY KEY,
         payload jsonb NOT NULL,
         updated_at timestamptz NOT NULL DEFAULT now()
       )
     `);
     const existing = await this.pool.query(
-      "SELECT id FROM snn_store WHERE id = $1",
+      "SELECT id FROM snn.store WHERE id = $1",
       [STORE_ID],
     );
     if (existing.rowCount === 0) {
@@ -120,7 +121,7 @@ class PostgresStore {
         updatedAt: new Date().toISOString(),
       });
       await this.pool.query(
-        "INSERT INTO snn_store (id, payload, updated_at) VALUES ($1, $2::jsonb, now())",
+        "INSERT INTO snn.store (id, payload, updated_at) VALUES ($1, $2::jsonb, now())",
         [STORE_ID, JSON.stringify(seeded)],
       );
     }
@@ -129,7 +130,7 @@ class PostgresStore {
   async getConfig() {
     await this.ready;
     const result = await this.pool.query(
-      "SELECT payload FROM snn_store WHERE id = $1",
+      "SELECT payload FROM snn.store WHERE id = $1",
       [STORE_ID],
     );
     return parseStore(result.rows[0].payload);
@@ -142,7 +143,7 @@ class PostgresStore {
       updatedAt: new Date().toISOString(),
     });
     await this.pool.query(
-      `INSERT INTO snn_store (id, payload, updated_at)
+      `INSERT INTO snn.store (id, payload, updated_at)
        VALUES ($1, $2::jsonb, now())
        ON CONFLICT (id)
        DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()`,
