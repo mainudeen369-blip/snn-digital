@@ -48,6 +48,13 @@ const tabs = [
 ] as const;
 
 type TabId = (typeof tabs)[number]["id"];
+type ReferralPanel = "settings" | "levels" | "principles";
+
+const referralPanels: { id: ReferralPanel; label: string }[] = [
+  { id: "settings", label: "Program settings" },
+  { id: "levels", label: "Six-level chart" },
+  { id: "principles", label: "Public principles" },
+];
 type ShippingRule = StoreConfig["shipping"][number];
 type ReferralLevel = StoreConfig["referral"]["levels"][number];
 
@@ -229,6 +236,7 @@ export default function AdminPage() {
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [tab, setTab] = useState<TabId>("overview");
+  const [referralPanel, setReferralPanel] = useState<ReferralPanel>("settings");
   const [draft, setDraft] = useState<StoreConfig | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState("");
   const [message, setMessage] = useState("");
@@ -1247,10 +1255,26 @@ export default function AdminPage() {
           )}
 
           {tab === "referral" && (
-            <div className="grid min-h-0 flex-1 gap-4 lg:grid-rows-3">
-              <section className="flex min-h-[220px] flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
-                <div className="px-4 py-3 text-sm font-semibold text-white">Program settings</div>
-                <div className="admin-scroll flex-1 px-2">
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              <div className="flex shrink-0 flex-wrap gap-2">
+                {referralPanels.map((panel) => (
+                  <button
+                    key={panel.id}
+                    type="button"
+                    onClick={() => setReferralPanel(panel.id)}
+                    className={`rounded-full px-4 py-2 text-sm transition ${
+                      referralPanel === panel.id
+                        ? "bg-gold-500 text-navy-950"
+                        : "border border-white/10 bg-white/5 text-silver/80 hover:border-gold-500/40"
+                    }`}
+                  >
+                    {panel.label}
+                  </button>
+                ))}
+              </div>
+              {referralPanel === "settings" && (
+              <section className="flex min-h-[320px] flex-1 flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
+                <div className="admin-scroll flex-1 px-2 pt-2">
                   <table className="w-full min-w-[640px] text-left text-sm">
                     <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
                       <tr>
@@ -1295,11 +1319,10 @@ export default function AdminPage() {
                   onPage={(page) => setPage("referralSettings", page)}
                 />
               </section>
-              <section className="flex min-h-[220px] flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
-                <div className="px-4 py-3 text-sm font-semibold text-white">
-                  Six-level chart · people counts only
-                </div>
-                <div className="admin-scroll flex-1 px-2">
+              )}
+              {referralPanel === "levels" && (
+              <section className="flex min-h-[320px] flex-1 flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
+                <div className="admin-scroll flex-1 px-2 pt-2">
                   <table className="w-full min-w-[640px] text-left text-sm">
                     <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
                       <tr>
@@ -1352,7 +1375,9 @@ export default function AdminPage() {
                   onPage={(page) => setPage("referralLevels", page)}
                 />
               </section>
-              <section className="flex min-h-[180px] flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
+              )}
+              {referralPanel === "principles" && (
+              <section className="flex min-h-[320px] flex-1 flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
                 <div className="flex items-center justify-between px-4 py-3">
                   <p className="text-sm font-semibold text-white">Public principles</p>
                   <button
@@ -1414,6 +1439,7 @@ export default function AdminPage() {
                   onPage={(page) => setPage("referralPrinciples", page)}
                 />
               </section>
+              )}
             </div>
           )}
 
