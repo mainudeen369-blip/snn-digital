@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { useCart } from "@/context/CartContext";
 import { useStore } from "@/context/StoreContext";
 import { FadeUp } from "@/components/Motion";
-import { formatINR } from "@/lib/store/schema";
+import { formatINR, shippingAmount } from "@/lib/store/schema";
 
 export default function CheckoutPage() {
   const { items, subtotal, clear } = useCart();
@@ -14,23 +14,24 @@ export default function CheckoutPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [shippingRuleId, setShippingRuleId] = useState(config.shipping[0]?.id || "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [orderId, setOrderId] = useState("");
 
-  const shippingRule = config.shipping[0];
-  const shipping = useMemo(() => {
-    if (!shippingRule) return 0;
-    if (shippingRule.freeAbove && subtotal >= shippingRule.freeAbove) return 0;
-    return shippingRule.fee;
-  }, [shippingRule, subtotal]);
+  const shippingRule =
+    config.shipping.find((rule) => rule.id === shippingRuleId) || config.shipping[0];
+  const shipping = useMemo(
+    () => shippingAmount(shippingRule, subtotal),
+    [shippingRule, subtotal],
+  );
 
   const providerLabel =
     config.payment.provider === "razorpay" && meta.payments?.razorpay
       ? "Razorpay"
       : config.payment.provider === "stripe" && meta.payments?.stripe
         ? "Stripe"
-        : "Demo payment";
+        : config.payment.displayName || "Demo payment";
 
   async function placeOrder(event: React.FormEvent) {
     event.preventDefault();
@@ -45,6 +46,7 @@ export default function CheckoutPage() {
           customerEmail: email,
           customerPhone: phone,
           address,
+          shippingRuleId: shippingRule?.id,
           items: items.map((item) => ({
             productId: item.product.id,
             qty: item.qty,
@@ -69,11 +71,17 @@ export default function CheckoutPage() {
           <p className="text-xs uppercase tracking-[0.16em] text-emerald-400">Order confirmed</p>
           <h1 className="mt-3 font-display text-4xl text-silver">{orderId}</h1>
           <p className="mt-3 text-muted">
-            Payment recorded through {providerLabel}. You can track this order in Admin.
+            Payment recorded through {providerLabel}. Sign in with {email || "your checkout email"} to
+            see this order.
           </p>
-          <Link href="/shop" className="btn-gold mt-6 inline-flex">
-            Continue shopping
-          </Link>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link href="/login" className="btn-gold">
+              View orders
+            </Link>
+            <Link href="/shop" className="btn-outline">
+              Continue shopping
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -82,7 +90,7 @@ export default function CheckoutPage() {
   if (items.length === 0) {
     return (
       <div className="section-pad text-center">
-        <p className="text-muted">Your cart is empty.</p>
+        <p className="text-muted">{config.content.checkoutEmpty}</p>
         <Link href="/shop" className="btn-gold mt-6 inline-flex">
           Browse products
         </Link>
@@ -94,7 +102,7 @@ export default function CheckoutPage() {
     <div className="section-pad pt-10">
       <div className="container-x grid gap-8 lg:grid-cols-[1.1fr_0.9fr]">
         <FadeUp>
-          <h1 className="font-display text-5xl text-silver">Checkout</h1>
+          <h1 className="font-display text-5xl text-silver">{config.content.checkoutTitle}</h1>
           <p className="mt-2 text-muted">
             Paying with <span className="text-white">{providerLabel}</span>. Gateway
             can be changed from Admin.
@@ -137,6 +145,25 @@ export default function CheckoutPage() {
                 className="mt-1 min-h-24 w-full rounded-xl border border-white/10 bg-navy-950/70 px-3 py-2.5 outline-none focus:border-gold-500/50"
               />
             </label>
+            {config.shipping.length > 0 && (
+              <label className="block text-sm">
+                <span className="text-muted">Shipping method</span>
+                <select
+                  value={shippingRule?.id || ""}
+                  onChange={(e) => setShippingRuleId(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-white/10 bg-navy-950/70 px-3 py-2.5 outline-none focus:border-gold-500/50"
+                >
+                  {config.shipping.map((rule) => (
+                    <option key={rule.id} value={rule.id}>
+                      {rule.label} · {rule.eta} ·{" "}
+                      {shippingAmount(rule, subtotal) === 0
+                        ? "Free"
+                        : formatINR(rule.fee)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {error && <p className="text-sm text-red-300">{error}</p>}
             <button type="submit" disabled={busy} className="btn-gold w-full">
               {busy ? "Placing order..." : `Pay ${formatINR(subtotal + shipping)}`}
@@ -166,6 +193,12 @@ export default function CheckoutPage() {
                 <span>{shippingRule?.label || "Shipping"}</span>
                 <span>{shipping === 0 ? "Free" : formatINR(shipping)}</span>
               </div>
+              {shippingRule?.eta && (
+                <div className="flex justify-between text-muted">
+                  <span>Delivery estimate</span>
+                  <span>{shippingRule.eta}</span>
+                </div>
+              )}
               <div className="flex justify-between text-base font-semibold text-white">
                 <span>Total</span>
                 <span>{formatINR(subtotal + shipping)}</span>

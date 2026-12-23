@@ -3,23 +3,25 @@
 import Link from "next/link";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { useCart } from "@/context/CartContext";
+import { useStore } from "@/context/StoreContext";
 import { FadeUp } from "@/components/Motion";
 import { formatINR } from "@/lib/store/schema";
 
 export default function CartPage() {
   const { items, subtotal, setQty, remove, clear } = useCart();
+  const { config } = useStore();
 
   return (
     <div className="section-pad pt-10">
       <div className="container-x max-w-4xl">
         <FadeUp>
-          <h1 className="font-display text-5xl text-silver">Cart</h1>
-          <p className="mt-2 text-muted">Review items, then continue to secure checkout.</p>
+          <h1 className="font-display text-5xl text-silver">{config.content.cartTitle}</h1>
+          <p className="mt-2 text-muted">{config.content.cartSubtitle}</p>
         </FadeUp>
 
         {items.length === 0 ? (
           <div className="mt-12 rounded-3xl glass gold-border p-10 text-center">
-            <p className="text-muted">Your cart is empty.</p>
+            <p className="text-muted">{config.content.cartEmpty}</p>
             <Link href="/shop" className="btn-gold mt-6 inline-flex">
               Browse products
             </Link>
@@ -70,7 +72,7 @@ export default function CartPage() {
                 <span className="text-muted">Subtotal</span>
                 <span className="font-semibold text-white">{formatINR(subtotal)}</span>
               </div>
-              <p className="mt-2 text-xs text-muted">Taxes & shipping confirmed at launch.</p>
+              <p className="mt-2 text-xs text-muted">{config.content.cartNote}</p>
               <Link href="/checkout" className="btn-gold mt-6 w-full">
                 Checkout
               </Link>

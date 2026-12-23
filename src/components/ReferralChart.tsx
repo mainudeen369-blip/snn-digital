@@ -2,11 +2,14 @@
 
 import { useStore } from "@/context/StoreContext";
 import { FadeUp } from "@/components/Motion";
+import { peopleCount } from "@/lib/store/schema";
 
 export function ReferralChart() {
   const { config } = useStore();
   const levels = config.referral.levels;
-  const networkTotal = "11,11,110 people";
+  const networkTotal = `${levels
+    .reduce((sum, level) => sum + peopleCount(level.people), 0)
+    .toLocaleString("en-IN")} people`;
 
   return (
     <div className="relative overflow-hidden rounded-[2rem] glass gold-border p-6 md:p-10">
@@ -14,10 +17,10 @@ export function ReferralChart() {
       <div className="relative">
         <div className="mb-8 max-w-2xl">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
-            Six-Level Referral Progress
+            {config.referral.chartEyebrow}
           </p>
           <h3 className="mt-2 font-display text-3xl text-silver md:text-4xl">
-            People counts only — no payout figures
+            {config.referral.chartTitle}
           </h3>
           <p className="mt-3 text-sm leading-relaxed text-muted">
             {config.referral.disclaimer}
@@ -45,8 +48,10 @@ export function ReferralChart() {
             <p className="font-display text-3xl text-silver">{networkTotal}</p>
           </div>
           <p className="max-w-sm text-sm text-muted">
-            Level 1 capped at 10 direct referrals. Later levels unlock only after
-            the previous level is verified complete.
+            Level 1 capped at {config.referral.level1Cap} direct referrals.
+            {config.referral.sequentialUnlock
+              ? " Later levels unlock only after the previous level is verified complete."
+              : " Level unlock rules are managed from Admin."}
           </p>
         </div>
       </div>

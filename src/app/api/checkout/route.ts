@@ -4,8 +4,8 @@ import {
   resolvePaymentProvider,
   type CheckoutInput,
 } from "@/lib/payments";
-import { addStoreOrder, getStoreConfig } from "@/lib/store/repository";
-import type { Order } from "@/lib/store/schema";
+import { getStoreConfig, saveStoreConfig } from "@/lib/store/repository";
+import { shippingAmount, type Order } from "@/lib/store/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -37,11 +37,13 @@ export async function POST(request: Request) {
     });
 
     const subtotal = items.reduce((sum, item) => sum + item.price * item.qty, 0);
-    const shippingRule = config.shipping[0];
-    const shipping =
-      shippingRule?.freeAbove && subtotal >= shippingRule.freeAbove
-        ? 0
-        : shippingRule?.fee ?? 0;
+    const shippingRule =
+      config.shipping.find((rule) => rule.id === body.shippingRuleId) ||
+      config.shipping[0];
+    if (config.shipping.length > 0 && !shippingRule) {
+      throw new Error("Select a valid shipping method");
+    }
+    const shipping = shippingAmount(shippingRule, subtotal);
 
     const order: Order = {
       id: `ORD-${Date.now().toString().slice(-8)}`,
@@ -58,17 +60,31 @@ export async function POST(request: Request) {
       paymentProvider: resolvePaymentProvider(config),
     };
 
+    const nextProducts = config.products.map((product) => {
+      const line = items.find((item) => item.productId === product.id);
+      if (!line) return product;
+      return { ...product, stock: Math.max(0, product.stock - line.qty) };
+    });
+
     const provider = order.paymentProvider;
     if (provider === "razorpay") {
       const payment = await createRazorpayOrder(order);
       order.paymentRef = payment.razorpayOrderId;
-      await addStoreOrder(order);
+      await saveStoreConfig({
+        ...config,
+        products: nextProducts,
+        orders: [order, ...config.orders],
+      });
       return NextResponse.json({ order, payment });
     }
 
     order.status = "paid";
     order.paymentRef = `MOCK-${order.id}`;
-    await addStoreOrder(order);
+    await saveStoreConfig({
+      ...config,
+      products: nextProducts,
+      orders: [order, ...config.orders],
+    });
     return NextResponse.json({
       order,
       payment: { provider: "mock", mockPaid: true },

@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { normalizeStore } from "@/lib/store/normalize";
 import { defaultStore } from "@/lib/store/seed";
 import type { Product, StoreConfig } from "@/lib/store/schema";
 
@@ -37,7 +38,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!response.ok) return;
     const data = (await response.json()) as StoreConfig & { meta?: StoreMeta };
     const { meta: nextMeta, ...store } = data;
-    setConfig(store);
+    setConfig(normalizeStore(store));
     setMeta(nextMeta ?? {});
     setReady(true);
   }, []);

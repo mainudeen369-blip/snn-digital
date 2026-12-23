@@ -14,25 +14,29 @@ export function Footer() {
           <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted">
             {config.brand.footerBlurb}
           </p>
+          <p className="mt-3 text-sm text-muted">
+            {config.brand.supportEmail}
+            {config.brand.supportPhone ? ` · ${config.brand.supportPhone}` : ""}
+          </p>
         </div>
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.16em] text-gold-400">
-            Explore
+            {config.content.footerExploreTitle}
           </p>
           <div className="mt-3 flex flex-col gap-2 text-sm text-silver/80">
             <Link href="/shop">Shop</Link>
-            <Link href="/referral">Referral Earning Program</Link>
-            <Link href="/partner">Partner dashboard</Link>
-            <Link href="/admin">Admin</Link>
+            {config.referral.enabled && (
+              <Link href="/referral">{config.referral.programName}</Link>
+            )}
+            <Link href="/partner">{config.content.navPartnerLabel} dashboard</Link>
           </div>
         </div>
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.16em] text-gold-400">
-            Note
+            {config.content.footerNoteTitle}
           </p>
           <p className="mt-3 text-sm leading-relaxed text-muted">
-            Public charts show people counts only — no earning amounts. Reward
-            activation stays disabled until legal sign-off.
+            {config.content.footerNote}
           </p>
         </div>
       </div>

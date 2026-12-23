@@ -4,32 +4,41 @@ import Link from "next/link";
 import { CheckCircle2, Info } from "lucide-react";
 import { ReferralChart } from "@/components/ReferralChart";
 import { FadeUp } from "@/components/Motion";
-
-const rules = [
-  "Customer-facing name: Referral Earning Program (not MLM).",
-  "Level 1 capped at 10 direct referrals per partner.",
-  "Levels unlock only in sequence after verification.",
-  "Public chart shows people counts only — never earning amounts.",
-  "Withdrawal requests appear only after a level is verified complete.",
-  "Rewards stay disabled until legal & compensation policy sign-off.",
-];
+import { useStore } from "@/context/StoreContext";
 
 export default function ReferralPage() {
+  const { config } = useStore();
+  const rules = [
+    `Customer-facing name: ${config.referral.programName}.`,
+    `Level 1 capped at ${config.referral.level1Cap} direct referrals per partner.`,
+    config.referral.sequentialUnlock
+      ? "Levels unlock only in sequence after verification."
+      : "Level unlock rules are managed from Admin.",
+    ...config.referral.principles,
+  ];
+
+  if (!config.referral.enabled) {
+    return (
+      <div className="section-pad pt-10">
+        <div className="container-x">
+          <h1 className="font-display text-5xl text-silver">{config.referral.programName}</h1>
+          <p className="mt-4 text-muted">{config.referral.hiddenMessage}</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="section-pad pt-10">
       <div className="container-x space-y-10">
         <FadeUp>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
-            Referral Earning Program
+            {config.referral.programName}
           </p>
           <h1 className="mt-2 max-w-3xl font-display text-5xl text-silver md:text-6xl">
-            Grow with clarity and trust
+            {config.referral.headline}
           </h1>
-          <p className="mt-4 max-w-2xl text-lg text-muted">
-            Shopping stays a genuine retail experience. Partners who opt in get
-            referral tracking, six-level progress, and eligible withdrawal
-            requests — with transparent rules.
-          </p>
+          <p className="mt-4 max-w-2xl text-lg text-muted">{config.referral.intro}</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link href="/partner" className="btn-emerald">
               Open partner dashboard
@@ -63,12 +72,11 @@ export default function ReferralPage() {
               <div className="flex items-start gap-3">
                 <Info className="mt-1 shrink-0 text-gold-400" size={20} />
                 <div>
-                  <p className="font-display text-3xl text-silver">Important</p>
+                  <p className="font-display text-3xl text-silver">
+                    {config.referral.importantTitle}
+                  </p>
                   <p className="mt-3 text-sm leading-relaxed text-muted">
-                    This demo does not promise guaranteed income, salary, fixed
-                    returns or passive income. Qualification rules for Levels
-                    2–6 must be confirmed in writing before production. Reward
-                    activation remains feature-flagged off.
+                    {config.referral.importantBody}
                   </p>
                 </div>
               </div>

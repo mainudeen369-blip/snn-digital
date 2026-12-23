@@ -5,6 +5,7 @@ export type CheckoutInput = {
   customerEmail: string;
   customerPhone?: string;
   address?: string;
+  shippingRuleId?: string;
   items: { productId: string; qty: number }[];
 };
 

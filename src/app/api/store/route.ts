@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAdminRequest } from "@/lib/auth";
-import { StoreConfigSchema } from "@/lib/store/schema";
+import { normalizeStore, publicStoreView } from "@/lib/store/normalize";
 import {
   getStoreConfig,
   saveStoreConfig,
@@ -13,8 +13,10 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const config = await getStoreConfig();
+    const admin = await isAdminRequest();
+    const payload = admin ? config : publicStoreView(config);
     return NextResponse.json({
-      ...config,
+      ...payload,
       meta: {
         driver: storeDriver(),
         payments: paymentReadiness(),
@@ -34,9 +36,15 @@ export async function PUT(request: Request) {
   try {
     const body = await request.json();
     const current = await getStoreConfig();
-    const parsed = StoreConfigSchema.parse({
+    const parsed = normalizeStore({
+      ...current,
       ...body,
-      orders: current.orders,
+      brand: { ...current.brand, ...(body.brand || {}) },
+      payment: { ...current.payment, ...(body.payment || {}) },
+      referral: { ...current.referral, ...(body.referral || {}) },
+      content: { ...current.content, ...(body.content || {}) },
+      partnerPreview: { ...current.partnerPreview, ...(body.partnerPreview || {}) },
+      orders: Array.isArray(body.orders) ? body.orders : current.orders,
       schemaVersion: current.schemaVersion,
     });
     const saved = await saveStoreConfig(parsed);

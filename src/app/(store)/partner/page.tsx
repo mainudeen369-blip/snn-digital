@@ -1,27 +1,21 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import {
-  Copy,
-  Link2,
-  Lock,
-  Wallet,
-} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Copy, Link2, Lock, Wallet } from "lucide-react";
 import { FadeUp } from "@/components/Motion";
-import {
-  partnerLevelsDemo,
-  partnerReferralsDemo,
-  type ReferralLevel,
-} from "@/lib/data";
+import { useStore } from "@/context/StoreContext";
+import { peopleCount } from "@/lib/store/schema";
 
-const statusStyles: Record<ReferralLevel["status"], string> = {
+type LevelStatus = "locked" | "in_progress" | "pending_verification" | "completed";
+
+const statusStyles: Record<LevelStatus, string> = {
   locked: "bg-white/5 text-muted",
   in_progress: "bg-emerald-500/15 text-emerald-400",
   pending_verification: "bg-gold-500/15 text-gold-400",
   completed: "bg-emerald-500/25 text-emerald-300",
 };
 
-const statusLabel: Record<ReferralLevel["status"], string> = {
+const statusLabel: Record<LevelStatus, string> = {
   locked: "Locked",
   in_progress: "In Progress",
   pending_verification: "Pending Verification",
@@ -29,25 +23,49 @@ const statusLabel: Record<ReferralLevel["status"], string> = {
 };
 
 export default function PartnerPage() {
-  const [simulateComplete, setSimulateComplete] = useState(false);
+  const { config } = useStore();
+  const preview = config.partnerPreview;
   const [copied, setCopied] = useState(false);
   const [showWithdraw, setShowWithdraw] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [origin, setOrigin] = useState("");
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
+
+  const qualifiedCount = preview.referrals.filter((entry) => entry.qualified).length;
+  const level1Progress = Math.max(preview.level1Progress, qualifiedCount);
+  const level1Target = config.referral.level1Cap;
+  const level1Complete = level1Progress >= level1Target;
 
   const levels = useMemo(() => {
-    if (!simulateComplete) return partnerLevelsDemo;
-    return partnerLevelsDemo.map((l) =>
-      l.level === 1
-        ? { ...l, status: "completed" as const, progress: 10 }
-        : l.level === 2
-          ? { ...l, status: "in_progress" as const }
-          : l,
-    );
-  }, [simulateComplete]);
+    return config.referral.levels.map((level, index) => {
+      const target = level.level === 1 ? level1Target : peopleCount(level.people);
+      const previousComplete = index === 0 || (config.referral.sequentialUnlock ? level1Complete : true);
+      let status: LevelStatus = "locked";
+      let progress = 0;
+      if (level.level === 1) {
+        status = level1Complete ? "completed" : "in_progress";
+        progress = Math.min(level1Progress, level1Target);
+      } else if (!config.referral.sequentialUnlock || previousComplete) {
+        status = "locked";
+        progress = 0;
+      }
+      return {
+        ...level,
+        target,
+        progress,
+        status,
+        peopleCount: level.people,
+      };
+    });
+  }, [config.referral.levels, config.referral.sequentialUnlock, level1Complete, level1Progress, level1Target]);
 
-  const level1 = levels[0];
-  const canWithdraw = level1.status === "completed";
-  const referralLink = "https://snndigital.demo/r/SNN-P-1042";
+  const referralLink = origin
+    ? `${origin}/login?ref=${encodeURIComponent(preview.referralCode)}`
+    : `/login?ref=${encodeURIComponent(preview.referralCode)}`;
+  const canWithdraw = config.referral.withdrawalsEnabled && level1Complete;
 
   async function copyLink() {
     try {
@@ -59,31 +77,29 @@ export default function PartnerPage() {
     }
   }
 
+  if (!preview.enabled) {
+    return (
+      <div className="section-pad pt-10">
+        <div className="container-x">
+          <h1 className="font-display text-5xl text-silver">{config.content.partnerEyebrow}</h1>
+          <p className="mt-4 text-muted">{config.content.partnerDisabled}</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="section-pad pt-10">
       <div className="container-x space-y-8">
         <FadeUp>
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
-                Partner dashboard
-              </p>
-              <h1 className="mt-2 font-display text-5xl text-silver">SNN-P-1042</h1>
-              <p className="mt-2 text-muted">Demo partner · Referral Earning Program</p>
-            </div>
-            <label className="flex cursor-pointer items-center gap-3 rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm">
-              <input
-                type="checkbox"
-                checked={simulateComplete}
-                onChange={(e) => {
-                  setSimulateComplete(e.target.checked);
-                  setShowWithdraw(false);
-                  setSubmitted(false);
-                }}
-                className="accent-emerald-500"
-              />
-              Simulate Level 1 complete
-            </label>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-400">
+              {config.content.partnerEyebrow}
+            </p>
+            <h1 className="mt-2 font-display text-5xl text-silver">{preview.partnerId}</h1>
+            <p className="mt-2 text-muted">
+              {preview.displayName} · {config.referral.programName}. {config.content.partnerPreviewNote}
+            </p>
           </div>
         </FadeUp>
 
@@ -103,8 +119,8 @@ export default function PartnerPage() {
                 </button>
               </div>
               <p className="mt-3 text-sm text-muted">
-                Level 1: {level1.progress} of {level1.target} qualified direct
-                referrals completed.
+                Level 1: {Math.min(level1Progress, level1Target)} of {level1Target} qualified
+                direct referrals completed.
               </p>
             </div>
           </FadeUp>
@@ -116,12 +132,18 @@ export default function PartnerPage() {
                   Withdrawal
                 </p>
                 <p className="mt-3 font-display text-3xl text-white">
-                  {canWithdraw ? "Level Completed" : "Not yet available"}
+                  {!config.referral.withdrawalsEnabled
+                    ? "Disabled"
+                    : canWithdraw
+                      ? "Level Completed"
+                      : "Not yet available"}
                 </p>
                 <p className="mt-2 text-sm text-muted">
-                  {canWithdraw
-                    ? "Request Withdrawal is enabled for demo after Level 1 verification."
-                    : "Hidden until Level 1 has 10 qualified referrals verified."}
+                  {!config.referral.withdrawalsEnabled
+                    ? "Withdrawals stay off until Admin enables them after policy approval."
+                    : canWithdraw
+                      ? "Request Withdrawal is available after Level 1 verification."
+                      : `Hidden until Level 1 has ${level1Target} qualified referrals verified.`}
                 </p>
               </div>
               <button
@@ -145,7 +167,7 @@ export default function PartnerPage() {
           <h2 className="font-display text-3xl text-silver">Six-level progress</h2>
           <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {levels.map((level, i) => {
-              const pct = Math.min(100, Math.round((level.progress / level.target) * 100));
+              const pct = Math.min(100, Math.round((level.progress / Math.max(level.target, 1)) * 100));
               return (
                 <FadeUp key={level.level} delay={i * 0.05}>
                   <div className="rounded-2xl border border-white/8 bg-navy-800/40 p-5">
@@ -159,9 +181,7 @@ export default function PartnerPage() {
                         {statusLabel[level.status]}
                       </span>
                     </div>
-                    <p className="mt-3 font-display text-3xl text-white">
-                      {level.peopleCount}
-                    </p>
+                    <p className="mt-3 font-display text-3xl text-white">{level.peopleCount}</p>
                     <p className="mt-1 text-sm text-muted">{level.label}</p>
                     <div className="mt-4 h-2 overflow-hidden rounded-full bg-white/10">
                       <div
@@ -196,20 +216,20 @@ export default function PartnerPage() {
                 </tr>
               </thead>
               <tbody>
-                {partnerReferralsDemo.map((r) => (
-                  <tr key={r.id} className="border-t border-white/8">
-                    <td className="py-3 text-silver/90">{r.id}</td>
-                    <td className="py-3">{r.name}</td>
-                    <td className="py-3 text-muted">{r.date}</td>
+                {preview.referrals.map((referral) => (
+                  <tr key={referral.id} className="border-t border-white/8">
+                    <td className="py-3 text-silver/90">{referral.id}</td>
+                    <td className="py-3">{referral.name}</td>
+                    <td className="py-3 text-muted">{referral.date}</td>
                     <td className="py-3">
                       <span
                         className={`rounded-full px-2.5 py-1 text-xs ${
-                          r.qualified
+                          referral.qualified
                             ? "bg-emerald-500/15 text-emerald-400"
                             : "bg-white/5 text-muted"
                         }`}
                       >
-                        {r.qualified ? "Qualified" : "Pending"}
+                        {referral.qualified ? "Qualified" : "Pending"}
                       </span>
                     </td>
                   </tr>
@@ -219,15 +239,14 @@ export default function PartnerPage() {
           </div>
         </div>
 
-        {showWithdraw && (
+        {showWithdraw && canWithdraw && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
             <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-gold-500/30 bg-navy-900 p-6 shadow-2xl">
               {submitted ? (
                 <div className="space-y-4 text-center">
                   <p className="font-display text-4xl gold-text">Request submitted</p>
                   <p className="text-sm text-muted">
-                    Request ID <span className="text-white">WD-DEMO-8842</span> ·
-                    Status: Submitted. Admin review required before payout.
+                    Status: Submitted. Admin review is required before any payout.
                   </p>
                   <button
                     type="button"
@@ -242,12 +261,9 @@ export default function PartnerPage() {
                 </div>
               ) : (
                 <>
-                  <h3 className="font-display text-3xl text-silver">
-                    Withdrawal request
-                  </h3>
+                  <h3 className="font-display text-3xl text-silver">Withdrawal request</h3>
                   <p className="mt-2 text-sm text-muted">
-                    Demo form — does not transfer funds. Bank details would be
-                    encrypted in production.
+                    This form records a request only. It does not transfer funds.
                   </p>
                   <form
                     className="mt-5 space-y-3"
@@ -257,10 +273,8 @@ export default function PartnerPage() {
                     }}
                   >
                     {[
-                      ["Partner ID", "SNN-P-1042", true],
-                      ["Full name", "Demo Partner", false],
-                      ["Mobile", "+91 98XXX XXX21", false],
-                      ["Email", "partner@demo.snn", false],
+                      ["Partner ID", preview.partnerId, true],
+                      ["Full name", preview.displayName, false],
                       ["Completed level", "Level 1", true],
                       ["Bank name", "", false],
                       ["Account number", "", false],

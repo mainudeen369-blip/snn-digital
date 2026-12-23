@@ -6,20 +6,23 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Menu, ShoppingBag, X } from "lucide-react";
 import { useCart } from "@/context/CartContext";
-
-const links = [
-  { href: "/", label: "Home" },
-  { href: "/shop", label: "Shop" },
-  { href: "/referral", label: "Referral Program" },
-  { href: "/partner", label: "Partner" },
-  { href: "/admin", label: "Admin" },
-];
+import { useStore } from "@/context/StoreContext";
 
 export function Header() {
   const pathname = usePathname();
-  const { count } = useCart();
+  const { count, ready } = useCart();
+  const { config } = useStore();
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+
+  const links = [
+    { href: "/", label: "Home" },
+    { href: "/shop", label: "Shop" },
+    ...(config.referral.enabled
+      ? [{ href: "/referral", label: config.content.navReferralLabel }]
+      : []),
+    { href: "/partner", label: config.content.navPartnerLabel },
+  ];
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -40,8 +43,8 @@ export function Header() {
         <Link href="/" className="flex items-center gap-3">
           <span className="relative h-11 w-11 overflow-hidden rounded-full gold-border">
             <Image
-              src="/snn-logo.jpeg"
-              alt="SNN Digital"
+              src={config.brand.logoUrl || "/snn-logo.jpeg"}
+              alt={config.brand.name}
               fill
               className="object-cover"
               sizes="44px"
@@ -50,10 +53,10 @@ export function Header() {
           </span>
           <span className="leading-tight">
             <span className="block font-display text-xl tracking-wide gold-text">
-              SNN DIGITAL
+              {config.brand.name}
             </span>
             <span className="hidden text-[11px] uppercase tracking-[0.18em] text-muted sm:block">
-              Shop · Refer · Earn · Grow
+              {config.brand.tagline}
             </span>
           </span>
         </Link>
@@ -90,7 +93,7 @@ export function Header() {
             aria-label="Cart"
           >
             <ShoppingBag size={18} />
-            {count > 0 && (
+            {ready && count > 0 && (
               <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1 text-[11px] font-bold text-white">
                 {count}
               </span>

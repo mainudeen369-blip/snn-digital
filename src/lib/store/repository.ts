@@ -1,7 +1,8 @@
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 import { Pool } from "pg";
-import { StoreConfigSchema, type Order, type StoreConfig } from "./schema";
+import { normalizeStore } from "./normalize";
+import { type Order, type StoreConfig } from "./schema";
 import { defaultStore } from "./seed";
 
 const STORE_ID = "snn-digital";
@@ -11,7 +12,7 @@ function clone<T>(value: T): T {
 }
 
 function parseStore(value: unknown): StoreConfig {
-  return StoreConfigSchema.parse(value);
+  return normalizeStore(value);
 }
 
 class FileStore {
@@ -23,7 +24,13 @@ class FileStore {
     try {
       const raw = await readFile(this.filePath, "utf8");
       return parseStore(JSON.parse(raw));
-    } catch {
+    } catch (error) {
+      const missing =
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        (error as { code?: string }).code === "ENOENT";
+      if (!missing) throw error;
       const seeded = parseStore({
         ...clone(defaultStore),
         updatedAt: new Date().toISOString(),
@@ -185,6 +192,12 @@ export async function updateStoreOrder(orderId: string, patch: Partial<Order>) {
   config.orders = config.orders.map((order) =>
     order.id === orderId ? { ...order, ...patch } : order,
   );
+  return saveStoreConfig(config);
+}
+
+export async function deleteStoreOrder(orderId: string) {
+  const config = await getStoreConfig();
+  config.orders = config.orders.filter((order) => order.id !== orderId);
   return saveStoreConfig(config);
 }
 

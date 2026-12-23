@@ -7,7 +7,7 @@ import { FadeUp } from "@/components/Motion";
 import { useStore } from "@/context/StoreContext";
 
 export default function ShopPage() {
-  const { activeProducts } = useStore();
+  const { config, activeProducts } = useStore();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
   const categories = [
@@ -32,13 +32,10 @@ export default function ShopPage() {
       <div className="container-x">
         <FadeUp>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gold-400">
-            Catalogue
+            {config.content.shopEyebrow}
           </p>
-          <h1 className="mt-2 font-display text-5xl text-silver">Shop</h1>
-          <p className="mt-3 max-w-xl text-muted">
-            Live product catalogue. Prices, stock and availability are managed
-            from Admin.
-          </p>
+          <h1 className="mt-2 font-display text-5xl text-silver">{config.content.shopTitle}</h1>
+          <p className="mt-3 max-w-xl text-muted">{config.content.shopSubtitle}</p>
         </FadeUp>
 
         <div className="mt-8 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -47,7 +44,7 @@ export default function ShopPage() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search products..."
+              placeholder={config.content.shopSearchPlaceholder}
               className="w-full rounded-full border border-white/10 bg-navy-800/50 py-3 pl-11 pr-4 text-sm outline-none ring-gold-500/40 placeholder:text-muted focus:ring-2"
             />
           </div>
@@ -78,7 +75,7 @@ export default function ShopPage() {
         </div>
 
         {filtered.length === 0 && (
-          <p className="mt-16 text-center text-muted">No products match your search.</p>
+          <p className="mt-16 text-center text-muted">{config.content.shopEmpty}</p>
         )}
       </div>
     </div>
