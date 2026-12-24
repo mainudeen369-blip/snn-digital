@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Cormorant_Garamond, Outfit } from "next/font/google";
+import { HomeButton } from "@/components/HomeButton";
 import { Providers } from "@/components/Providers";
 import "./globals.css";
 
@@ -30,7 +31,10 @@ export default function RootLayout({
       <body
         className={`${outfit.variable} ${cormorant.variable} ${outfit.className} antialiased`}
       >
-        <Providers>{children}</Providers>
+        <Providers>
+          <div className="pb-[4.75rem]">{children}</div>
+        </Providers>
+        <HomeButton />
       </body>
     </html>
   );

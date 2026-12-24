@@ -63,6 +63,7 @@ export const catalogEntries: CatalogEntry[] = [
     ],
     steps: [
       "Customers shop, register, and share a referral code on the website.",
+      "On a phone, use the Home button at the bottom of every page to return to the home page.",
       "You manage products, orders, members, rewards and contacts in Admin.",
       "After you edit products, text, shipping or settings, press the gold Save button at the top right.",
       "Some Admin actions save at once: Approve, Reject, Mark paid, Qualify, Disable. Those do not need Save.",
@@ -226,9 +227,11 @@ export const catalogEntries: CatalogEntry[] = [
     summary: "The first page. It introduces the shop and the referral programme, and sends people to Shop or Partner.",
     see: [
       "Brand name, headline and short line from Admin → Brand.",
+      "Home video, if you uploaded or loaded one in Admin → Website.",
       "Shop now and Explore referrals buttons.",
       "How-it-works steps from Admin → Website.",
       "Featured products, the people-count referral chart, and a closing shop button.",
+      "A Home button at the bottom of every page.",
     ],
     steps: [
       "Visitor reads the headline and clicks Shop now to buy.",
@@ -544,12 +547,14 @@ export const catalogEntries: CatalogEntry[] = [
     where: "Admin → Website",
     who: "You",
     summary: "The words on Home, Shop, Cart, Checkout, Login and the footer, plus the Home journey steps.",
-    see: ["Website copy table", "Home journey steps with Add step"],
+    see: ["Home video upload and link", "Website copy table", "Home journey steps with Add step"],
     steps: [
+      "Upload an MP4 or WEBM video, or paste a video link and click Load.",
       "Edit a line of text, or add / edit a journey step.",
       "Press Save.",
-      "Open the website to check the new words.",
+      "Open the website to check the video and the new words.",
     ],
+    notes: ["The Home video stays off the home page until you press Save. Remove clears it after Save."],
     openHref: "/admin?tab=website",
     openLabel: "Open Website",
   },

@@ -24,6 +24,7 @@ export function Footer() {
             {config.content.footerExploreTitle}
           </p>
           <div className="mt-3 flex flex-col gap-2 text-sm text-silver/80">
+            <Link href="/">Home</Link>
             <Link href="/shop">Shop</Link>
             <Link href="/umrah">Umrah packages</Link>
             {config.referral.enabled && (

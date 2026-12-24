@@ -119,6 +119,7 @@ export const defaultStore: StoreConfig = {
     homeCtaBody:
       "Browse the live catalogue, add products to cart, and checkout with a clear delivery estimate.",
     homeCtaButton: "Start shopping",
+    homeVideoUrl: "",
     shopEyebrow: "Catalogue",
     shopTitle: "Shop",
     shopSubtitle:

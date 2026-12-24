@@ -27,8 +27,10 @@ import {
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { HomeVideo } from "@/components/HomeVideo";
 import { ProductImagesField } from "@/components/ProductImagesField";
 import { ProductPhoto } from "@/components/ProductPhoto";
+import { readableVideoUrl } from "@/lib/home-video";
 import {
   contactCountLabel,
   contactIsVisibleToMember,
@@ -335,6 +337,9 @@ export default function AdminPage() {
   const [payoutEditor, setPayoutEditor] = useState<PayoutRequest | null>(null);
   const [productEditor, setProductEditor] = useState<Product | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
+  const [videoUploading, setVideoUploading] = useState(false);
+  const [videoLink, setVideoLink] = useState("");
+  const [videoError, setVideoError] = useState("");
   const [rewardPanel, setRewardPanel] = useState<"eligible" | "requests">("eligible");
   const [notesOpen, setNotesOpen] = useState(false);
   const [leadFocus, setLeadFocus] = useState<{ memberId: string; requestId?: string } | null>(
@@ -417,10 +422,22 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    const requested = new URLSearchParams(window.location.search).get("tab");
-    if (requested && tabs.some((item) => item.id === requested)) {
-      setTab(requested as TabId);
-    }
+    setVideoLink(draft?.content.homeVideoUrl || "");
+  }, [draft?.content.homeVideoUrl]);
+
+  useEffect(() => {
+    const applyTabFromUrl = () => {
+      const requested = new URLSearchParams(window.location.search).get("tab");
+      const next =
+        requested && tabs.some((item) => item.id === requested)
+          ? (requested as TabId)
+          : "overview";
+      setTab(next);
+      setMenuOpen(false);
+    };
+    applyTabFromUrl();
+    window.addEventListener("popstate", applyTabFromUrl);
+    return () => window.removeEventListener("popstate", applyTabFromUrl);
   }, []);
 
   const dirty = Boolean(draft && JSON.stringify(draft) !== savedSnapshot);
@@ -742,12 +759,15 @@ export default function AdminPage() {
     setNotesOpen(false);
     setMessage("");
     setError("");
+    const url = next === "overview" ? "/admin" : `/admin?tab=${next}`;
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current !== url) window.history.pushState({ adminTab: next }, "", url);
     reloadRef.current();
   }
 
   if (checking) {
     return (
-      <div className="flex min-h-dvh items-center justify-center text-sm text-muted">
+      <div className="flex min-h-[calc(100dvh-4.75rem)] items-center justify-center text-sm text-muted">
         Checking admin session...
       </div>
     );
@@ -755,7 +775,7 @@ export default function AdminPage() {
 
   if (!authed) {
     return (
-      <div className="flex min-h-dvh items-center justify-center px-4 py-8">
+      <div className="flex min-h-[calc(100dvh-4.75rem)] items-center justify-center px-4 py-8">
         <form
           onSubmit={login}
           className="w-full max-w-md rounded-[1.75rem] border border-gold-500/30 bg-navy-900/80 p-6 shadow-[0_24px_80px_rgba(0,0,0,0.45)] sm:p-8"
@@ -804,7 +824,7 @@ export default function AdminPage() {
 
   if (!draft) {
     return (
-      <div className="flex min-h-dvh items-center justify-center px-4 text-center text-muted">
+      <div className="flex min-h-[calc(100dvh-4.75rem)] items-center justify-center px-4 text-center text-muted">
         {error || "Loading admin data..."}
       </div>
     );
@@ -837,7 +857,7 @@ export default function AdminPage() {
   const rewardsReady = draft.referral.rewardsEnabled && draft.referral.rewardAmount > 0;
 
   return (
-    <div className="flex min-h-dvh lg:h-dvh lg:overflow-hidden">
+    <div className="flex min-h-[calc(100dvh-4.75rem)] lg:h-[calc(100dvh-4.75rem)] lg:overflow-hidden">
       {menuOpen && (
         <button
           type="button"
@@ -848,7 +868,7 @@ export default function AdminPage() {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-[min(84vw,280px)] flex-col border-r border-white/8 bg-navy-950/95 p-4 transition-transform lg:static lg:w-[260px] lg:translate-x-0 ${
+        className={`fixed top-0 bottom-[4.75rem] left-0 z-40 flex w-[min(84vw,280px)] flex-col border-r border-white/8 bg-navy-950/95 p-4 transition-transform lg:static lg:bottom-auto lg:w-[260px] lg:translate-x-0 ${
           menuOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -905,7 +925,6 @@ export default function AdminPage() {
           </Link>
           <Link
             href="/"
-            target="_blank"
             className="flex items-center gap-2 rounded-2xl px-3 py-2.5 text-sm text-silver/80 hover:bg-white/5"
           >
             <ExternalLink size={16} />
@@ -922,7 +941,7 @@ export default function AdminPage() {
         </div>
       </aside>
 
-      <div className="flex min-h-dvh min-w-0 flex-1 flex-col lg:h-dvh lg:overflow-hidden">
+      <div className="flex min-h-[calc(100dvh-4.75rem)] min-w-0 flex-1 flex-col lg:h-[calc(100dvh-4.75rem)] lg:overflow-hidden">
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/8 bg-navy-950/70 px-4 py-3 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -1400,7 +1419,104 @@ export default function AdminPage() {
           )}
 
           {tab === "website" && (
-            <div className="grid min-h-0 flex-1 gap-4 lg:grid-rows-2">
+            <div className="flex min-h-0 flex-1 flex-col gap-4">
+              <section className="rounded-3xl border border-white/8 bg-navy-800/35 p-4">
+                <p className="text-sm font-semibold text-white">Home video</p>
+                <p className="mt-1 text-xs text-muted">
+                  Upload an MP4 or WEBM up to 20 MB, or paste a video link and click Load. Then press Save.
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <label className="btn-outline cursor-pointer !px-3 !py-2 text-sm">
+                    {videoUploading ? "Uploading..." : "Upload video"}
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm"
+                      disabled={videoUploading}
+                      className="sr-only"
+                      onChange={async (event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (!file) return;
+                        setVideoError("");
+                        setVideoUploading(true);
+                        try {
+                          const body = new FormData();
+                          body.append("file", file);
+                          const response = await fetch("/api/admin/media", { method: "POST", body });
+                          const data = await response.json().catch(() => ({}));
+                          if (!response.ok || !data.url) {
+                            throw new Error(data.error || "Could not upload the video");
+                          }
+                          setDraft({
+                            ...draft,
+                            content: { ...draft.content, homeVideoUrl: data.url },
+                          });
+                          setVideoLink(data.url);
+                          setMessage("Video uploaded. Press Save to show it on the home page.");
+                        } catch (uploadError) {
+                          setVideoError(
+                            uploadError instanceof Error ? uploadError.message : "Could not upload the video",
+                          );
+                        } finally {
+                          setVideoUploading(false);
+                        }
+                      }}
+                    />
+                  </label>
+                  <input
+                    value={videoLink}
+                    onChange={(event) => setVideoLink(event.target.value)}
+                    placeholder="Or paste a YouTube, Vimeo or MP4 link"
+                    className="admin-input min-w-[220px] flex-1 !py-2"
+                  />
+                  <button
+                    type="button"
+                    className="btn-gold !px-3 !py-2 text-sm"
+                    onClick={() => {
+                      try {
+                        const url = readableVideoUrl(videoLink);
+                        if (!url) {
+                          setVideoError("Paste a video link first");
+                          return;
+                        }
+                        setVideoError("");
+                        setDraft({
+                          ...draft,
+                          content: { ...draft.content, homeVideoUrl: url },
+                        });
+                        setMessage("Video link loaded. Press Save to show it on the home page.");
+                      } catch (linkError) {
+                        setVideoError(linkError instanceof Error ? linkError.message : "Could not load that link");
+                      }
+                    }}
+                  >
+                    Load
+                  </button>
+                  {draft.content.homeVideoUrl && (
+                    <button
+                      type="button"
+                      className="rounded-full border border-red-400/20 px-3 py-2 text-xs text-red-300"
+                      onClick={() => {
+                        setDraft({
+                          ...draft,
+                          content: { ...draft.content, homeVideoUrl: "" },
+                        });
+                        setVideoLink("");
+                        setMessage("Video removed. Press Save to update the home page.");
+                      }}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                {videoError && <p className="mt-2 text-sm text-red-300">{videoError}</p>}
+                {draft.content.homeVideoUrl && (
+                  <div className="mt-3 aspect-video max-w-xl overflow-hidden rounded-2xl border border-white/10">
+                    <HomeVideo url={draft.content.homeVideoUrl} title="Home video preview" />
+                  </div>
+                )}
+              </section>
+              <div className="grid min-h-0 flex-1 gap-4 lg:grid-rows-2">
               <section className="flex min-h-[220px] flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
                 <div className="px-4 py-3 text-sm font-semibold text-white">Website copy</div>
                 <div className="admin-scroll flex-1 px-2">
@@ -1516,6 +1632,7 @@ export default function AdminPage() {
                   onPage={(page) => setPage("websiteSteps", page)}
                 />
               </section>
+              </div>
             </div>
           )}
 

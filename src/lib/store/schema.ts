@@ -123,6 +123,7 @@ export const ContentSchema = z.object({
     .string()
     .default("Browse the live catalogue, add products to cart, and checkout with a clear delivery estimate."),
   homeCtaButton: z.string().default("Start shopping"),
+  homeVideoUrl: z.string().default(""),
   shopEyebrow: z.string().default("Catalogue"),
   shopTitle: z.string().default("Shop"),
   shopSubtitle: z

@@ -8,8 +8,11 @@ import { getDatabasePool } from "@/lib/store/repository";
 // products keep a plain URL, so existing images keep working.
 
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 20 * 1024 * 1024;
 
 export type ImageType = "image/jpeg" | "image/png" | "image/webp";
+export type VideoType = "video/mp4" | "video/webm";
+export type MediaType = ImageType | VideoType;
 
 const ID_PATTERN = /^[0-9a-f-]{36}$/;
 
@@ -24,6 +27,20 @@ export function detectImageType(data: Buffer): ImageType | null {
     return "image/webp";
   }
   return null;
+}
+
+/** MP4 starts with an ftyp box. WEBM starts with the EBML header. */
+export function detectVideoType(data: Buffer): VideoType | null {
+  if (data.length < 12) return null;
+  if (data[0] === 0x1a && data[1] === 0x45 && data[2] === 0xdf && data[3] === 0xa3) {
+    return "video/webm";
+  }
+  if (data.toString("ascii", 4, 8) === "ftyp") return "video/mp4";
+  return null;
+}
+
+export function detectMediaType(data: Buffer): MediaType | null {
+  return detectImageType(data) || detectVideoType(data);
 }
 
 let tableReady: Promise<unknown> | null = null;
@@ -53,7 +70,7 @@ function localDir() {
   return path.join(process.cwd(), ".data", "media");
 }
 
-export async function saveMedia(data: Buffer, contentType: ImageType) {
+export async function saveMedia(data: Buffer, contentType: MediaType) {
   const id = randomUUID();
   const ready = ensureTable();
   if (ready) {
@@ -81,7 +98,7 @@ export async function readMedia(id: string) {
   }
   try {
     const data = await readFile(path.join(localDir(), id));
-    return { contentType: detectImageType(data) || "application/octet-stream", data };
+    return { contentType: detectMediaType(data) || "application/octet-stream", data };
   } catch {
     return null;
   }

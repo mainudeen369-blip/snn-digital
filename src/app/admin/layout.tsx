@@ -11,5 +11,5 @@ export default function AdminLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return <div className="admin-app">{children}</div>;
+  return <div className="admin-app min-h-[calc(100dvh-4.75rem)]">{children}</div>;
 }

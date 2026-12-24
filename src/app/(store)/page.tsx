@@ -12,6 +12,7 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
+import { HomeVideo } from "@/components/HomeVideo";
 import { ProductCard } from "@/components/ProductCard";
 import { ReferralChart } from "@/components/ReferralChart";
 import { FadeUp, ScaleIn } from "@/components/Motion";
@@ -90,21 +91,31 @@ export default function HomePage() {
             initial={{ opacity: 0, scale: 0.92 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ duration: 0.9, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
-            className="relative mx-auto flex w-full max-w-md items-center justify-center"
+            className={`relative mx-auto flex w-full items-center justify-center ${
+              config.content.homeVideoUrl ? "max-w-xl" : "max-w-md"
+            }`}
           >
-            <div className="orbit-ring" />
-            <div className="absolute inset-[8%] rounded-full border border-gold-500/25" />
-            <div className="float-y relative aspect-square w-[82%] overflow-hidden rounded-full gold-border shadow-[0_0_80px_rgba(201,162,39,0.25)]">
-              <Image
-                src={config.brand.logoUrl || "/snn-logo.jpeg"}
-                alt={`${config.brand.name} brand`}
-                fill
-                className="object-cover"
-                sizes="(max-width:768px) 80vw, 420px"
-                priority
-              />
-            </div>
-            <div className="absolute -bottom-2 left-1/2 h-1 w-40 -translate-x-1/2 shimmer-line rounded-full" />
+            {config.content.homeVideoUrl ? (
+              <div className="aspect-video w-full overflow-hidden rounded-[1.75rem] gold-border shadow-[0_0_80px_rgba(201,162,39,0.25)]">
+                <HomeVideo url={config.content.homeVideoUrl} title={`${config.brand.name} video`} />
+              </div>
+            ) : (
+              <>
+                <div className="orbit-ring" />
+                <div className="absolute inset-[8%] rounded-full border border-gold-500/25" />
+                <div className="float-y relative aspect-square w-[82%] overflow-hidden rounded-full gold-border shadow-[0_0_80px_rgba(201,162,39,0.25)]">
+                  <Image
+                    src={config.brand.logoUrl || "/snn-logo.jpeg"}
+                    alt={`${config.brand.name} brand`}
+                    fill
+                    className="object-cover"
+                    sizes="(max-width:768px) 80vw, 420px"
+                    priority
+                  />
+                </div>
+                <div className="absolute -bottom-2 left-1/2 h-1 w-40 -translate-x-1/2 shimmer-line rounded-full" />
+              </>
+            )}
           </motion.div>
         </div>
       </section>

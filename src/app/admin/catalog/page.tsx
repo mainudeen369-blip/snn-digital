@@ -45,7 +45,7 @@ export default function AdminCatalogPage() {
 
   if (checking) {
     return (
-      <div className="flex min-h-dvh items-center justify-center text-sm text-muted">
+      <div className="flex min-h-[calc(100dvh-4.75rem)] items-center justify-center text-sm text-muted">
         Checking admin session...
       </div>
     );
@@ -53,7 +53,7 @@ export default function AdminCatalogPage() {
 
   if (!authed) {
     return (
-      <div className="flex min-h-dvh items-center justify-center px-4">
+      <div className="flex min-h-[calc(100dvh-4.75rem)] items-center justify-center px-4">
         <div className="w-full max-w-md rounded-[1.75rem] border border-gold-500/30 bg-navy-900/80 p-6 text-center">
           <h1 className="font-display text-3xl text-white">Catalog is private</h1>
           <p className="mt-3 text-sm text-muted">
@@ -68,7 +68,7 @@ export default function AdminCatalogPage() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col lg:h-dvh lg:overflow-hidden">
+    <div className="flex min-h-[calc(100dvh-4.75rem)] flex-col lg:h-[calc(100dvh-4.75rem)] lg:overflow-hidden">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/8 bg-navy-950/80 px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
           <span className="relative h-10 w-10 overflow-hidden rounded-full border border-gold-500/40">
@@ -84,7 +84,7 @@ export default function AdminCatalogPage() {
             <ArrowLeft size={15} />
             Back to Admin
           </Link>
-          <Link href="/" target="_blank" className="btn-outline !px-3 !py-2 text-sm">
+          <Link href="/" className="btn-outline !px-3 !py-2 text-sm">
             <ExternalLink size={15} />
             View website
           </Link>
