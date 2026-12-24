@@ -13,6 +13,7 @@ import {
   Menu,
   Pencil,
   Bell,
+  BookOpen,
   Plus,
   RefreshCw,
   Search,
@@ -385,6 +386,13 @@ export default function AdminPage() {
   useEffect(() => {
     loadSession().catch(() => setChecking(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    if (requested && tabs.some((item) => item.id === requested)) {
+      setTab(requested as TabId);
+    }
   }, []);
 
   const dirty = Boolean(draft && JSON.stringify(draft) !== savedSnapshot);
@@ -862,6 +870,13 @@ export default function AdminPage() {
         </nav>
 
         <div className="mt-4 space-y-2 border-t border-white/8 pt-4">
+          <Link
+            href="/admin/catalog"
+            className="flex items-center gap-2 rounded-2xl px-3 py-2.5 text-sm text-silver/80 hover:bg-white/5"
+          >
+            <BookOpen size={16} />
+            Catalog
+          </Link>
           <Link
             href="/"
             target="_blank"
