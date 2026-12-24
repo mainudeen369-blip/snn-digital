@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Menu, ShoppingBag, X } from "lucide-react";
+import { Bell, Menu, ShoppingBag, User, X } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { useStore } from "@/context/StoreContext";
 
@@ -15,6 +15,8 @@ export function Header() {
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [accountLabel, setAccountLabel] = useState("Login");
+  const [signedIn, setSignedIn] = useState(false);
+  const [unread, setUnread] = useState(0);
 
   const links = [
     { href: "/", label: "Home" },
@@ -39,12 +41,20 @@ export function Header() {
     const refreshAccount = () => {
       fetch("/api/auth/me", { cache: "no-store" })
         .then((response) => response.json())
-        .then((data) => setAccountLabel(data.authenticated ? "Account" : "Login"))
+        .then((data) => {
+          setAccountLabel(data.authenticated ? "Account" : "Login");
+          setSignedIn(Boolean(data.authenticated));
+          setUnread(Number(data.unreadNotifications) || 0);
+        })
         .catch(() => setAccountLabel("Login"));
     };
     refreshAccount();
+    const timer = setInterval(refreshAccount, 60000);
     window.addEventListener("snn-auth", refreshAccount);
-    return () => window.removeEventListener("snn-auth", refreshAccount);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("snn-auth", refreshAccount);
+    };
   }, [pathname]);
 
   return (
@@ -53,8 +63,8 @@ export function Header() {
         scrolled ? "glass border-b border-white/5 py-2" : "bg-transparent py-4"
       }`}
     >
-      <div className="container-x flex items-center justify-between gap-4 px-5 md:px-8">
-        <Link href="/" className="flex items-center gap-3">
+      <div className="container-x flex items-center justify-between gap-3 px-4 sm:px-5 md:px-8">
+        <Link href="/" className="flex min-w-0 items-center gap-3">
           <span className="relative h-11 w-11 overflow-hidden rounded-full gold-border">
             <Image
               src={config.brand.logoUrl || "/snn-logo.jpeg"}
@@ -65,8 +75,8 @@ export function Header() {
               priority
             />
           </span>
-          <span className="leading-tight">
-            <span className="block font-display text-xl tracking-wide gold-text">
+          <span className="hidden leading-tight min-[360px]:block">
+            <span className="block font-display text-lg tracking-wide gold-text sm:text-xl">
               {config.brand.name}
             </span>
             <span className="hidden text-[11px] uppercase tracking-[0.18em] text-muted sm:block">
@@ -97,10 +107,29 @@ export function Header() {
           })}
         </nav>
 
-        <div className="flex items-center gap-2">
-          <Link href="/login" className="btn-outline !px-3.5 !py-2 text-sm">
-            {accountLabel}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <Link
+            href="/login"
+            className="btn-outline !px-3.5 !py-2 text-sm max-sm:!h-10 max-sm:!w-10 max-sm:!px-0"
+            aria-label={accountLabel}
+          >
+            <User size={18} className="sm:hidden" />
+            <span className="hidden sm:inline">{accountLabel}</span>
           </Link>
+          {signedIn && (
+            <Link
+              href="/partner#notifications"
+              className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5"
+              aria-label={unread > 0 ? `${unread} new notifications` : "Notifications"}
+            >
+              <Bell size={18} />
+              {unread > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">
+                  {unread}
+                </span>
+              )}
+            </Link>
+          )}
           <Link
             href="/cart"
             className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/5"

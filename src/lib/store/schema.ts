@@ -269,11 +269,28 @@ export const LeadRequestSchema = z.object({
   quantity: z.number().int().min(1),
   unitCost: z.number().min(0),
   totalCost: z.number().min(0),
-  status: z.enum(["submitted", "paid", "fulfilled", "rejected"]),
+  // submitted -> approved (leads reserved) -> paid (contacts visible). "fulfilled" is the older flow.
+  status: z.enum(["submitted", "approved", "paid", "fulfilled", "rejected"]),
   assignedLeadIds: z.array(z.string()).default([]),
   adminRemark: z.string().optional(),
+  paymentProvider: z.string().optional(),
+  paymentRef: z.string().optional(),
+  gatewayOrderId: z.string().optional(),
+  paidAt: z.string().optional(),
   createdAt: z.string(),
   reviewedAt: z.string().optional(),
+});
+
+export const NotificationSchema = z.object({
+  id: z.string(),
+  audience: z.enum(["admin", "member"]),
+  memberId: z.string().optional(),
+  title: z.string(),
+  body: z.string().default(""),
+  /** Admin tab id, or a website path for members. */
+  link: z.string().optional(),
+  read: z.boolean().default(false),
+  createdAt: z.string(),
 });
 
 export const StoreConfigSchema = z.object({
@@ -297,6 +314,7 @@ export const StoreConfigSchema = z.object({
   payoutRequests: z.array(PayoutRequestSchema).default([]),
   leadPool: z.array(LeadRecordSchema).default([]),
   leadRequests: z.array(LeadRequestSchema).default([]),
+  notifications: z.array(NotificationSchema).default([]),
 });
 
 export type Product = z.infer<typeof ProductSchema>;
@@ -314,6 +332,7 @@ export type ReferralAttribution = z.infer<typeof ReferralAttributionSchema>;
 export type PayoutRequest = z.infer<typeof PayoutRequestSchema>;
 export type LeadRecord = z.infer<typeof LeadRecordSchema>;
 export type LeadRequest = z.infer<typeof LeadRequestSchema>;
+export type AppNotification = z.infer<typeof NotificationSchema>;
 export type PublicMember = Omit<Member, "passwordHash" | "passwordSalt">;
 
 export function formatINR(n: number) {

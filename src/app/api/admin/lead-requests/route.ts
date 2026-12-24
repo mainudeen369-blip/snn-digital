@@ -1,8 +1,16 @@
 import { NextResponse } from "next/server";
 import { isAdminRequest } from "@/lib/auth";
-import { adminReviewLeadRequest } from "@/lib/referral-engine";
+import { adminReviewLeadRequest, type LeadReviewAction } from "@/lib/referral-engine";
 
 export const dynamic = "force-dynamic";
+
+const actions: Record<string, LeadReviewAction> = {
+  approve: "approve",
+  // Older admin screens sent "fulfill" for sharing contacts.
+  fulfill: "approve",
+  paid: "paid",
+  reject: "reject",
+};
 
 export async function PATCH(request: Request) {
   if (!(await isAdminRequest())) {
@@ -11,13 +19,14 @@ export async function PATCH(request: Request) {
   try {
     const body = (await request.json()) as {
       id?: string;
-      action?: "paid" | "fulfill" | "reject";
+      action?: string;
       adminRemark?: string;
     };
-    if (!body.id || !body.action) {
+    const action = body.action ? actions[body.action] : undefined;
+    if (!body.id || !action) {
       return NextResponse.json({ error: "Request id and action are required" }, { status: 400 });
     }
-    await adminReviewLeadRequest(body.id, body.action, body.adminRemark);
+    await adminReviewLeadRequest(body.id, action, body.adminRemark);
     return NextResponse.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not update referral request";

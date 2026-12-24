@@ -165,4 +165,5 @@ export const defaultStore: StoreConfig = {
   payoutRequests: [],
   leadPool: [],
   leadRequests: [],
+  notifications: [],
 };

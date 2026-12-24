@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
+import { notify } from "@/lib/notifications";
 import {
   createRazorpayOrder,
   resolvePaymentProvider,
+  STRIPE_NOT_READY,
   type CheckoutInput,
 } from "@/lib/payments";
 import { getStoreConfig, mutateStore } from "@/lib/store/repository";
-import { shippingAmount, type Order } from "@/lib/store/schema";
+import { formatINR, shippingAmount, type Order } from "@/lib/store/schema";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +48,7 @@ export async function POST(request: Request) {
     const shipping = shippingAmount(shippingRule, subtotal);
 
     const order: Order = {
-      id: `ORD-${Date.now().toString().slice(-8)}`,
+      id: `ORD-${Date.now().toString().slice(-8)}${Math.random().toString(36).slice(2, 4).toUpperCase()}`,
       createdAt: new Date().toISOString(),
       customerName: body.customerName,
       customerEmail: body.customerEmail,
@@ -72,9 +74,16 @@ export async function POST(request: Request) {
           return { ...product, stock: product.stock - line.qty };
         });
         latest.orders = [order, ...latest.orders];
+        notify(latest, {
+          audience: "admin",
+          title: order.status === "paid" ? "New order" : "New order awaiting payment",
+          body: `${order.id} · ${order.customerName} · ${formatINR(order.total)}`,
+          link: "orders",
+        });
       });
 
     const provider = order.paymentProvider;
+    if (provider === "stripe") throw new Error(STRIPE_NOT_READY);
     if (provider === "razorpay") {
       const payment = await createRazorpayOrder(order);
       order.paymentRef = payment.razorpayOrderId;

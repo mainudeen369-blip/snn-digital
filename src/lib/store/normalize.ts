@@ -82,6 +82,7 @@ export function normalizeStore(value: unknown): StoreConfig {
     payoutRequests: asArray(incoming.payoutRequests, []),
     leadPool: asArray(incoming.leadPool, []),
     leadRequests: asArray(incoming.leadRequests, []),
+    notifications: asArray(incoming.notifications, []),
   };
 
   return StoreConfigSchema.parse(merged);
@@ -107,11 +108,15 @@ export function publicStoreView(config: StoreConfig): StoreConfig {
     payoutRequests: [],
     leadPool: [],
     leadRequests: [],
+    notifications: [],
   };
 }
 
 export function adminStoreView(config: StoreConfig): StoreConfig {
-  return stripMemberSecrets(config);
+  return {
+    ...stripMemberSecrets(config),
+    notifications: config.notifications.filter((entry) => entry.audience === "admin"),
+  };
 }
 
 export function preservePrivateCollections(
@@ -125,5 +130,6 @@ export function preservePrivateCollections(
     payoutRequests: current.payoutRequests,
     leadPool: current.leadPool,
     leadRequests: current.leadRequests,
+    notifications: current.notifications,
   };
 }

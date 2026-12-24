@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { useCart } from "@/context/CartContext";
 import { useStore } from "@/context/StoreContext";
 import { FadeUp } from "@/components/Motion";
+import { payWithRazorpay } from "@/lib/razorpay-client";
 import { formatINR, shippingAmount } from "@/lib/store/schema";
 
 export default function CheckoutPage() {
@@ -55,6 +56,30 @@ export default function CheckoutPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Checkout failed");
+      if (data.payment?.provider === "razorpay") {
+        try {
+          const result = await payWithRazorpay({
+            keyId: data.payment.keyId,
+            orderId: data.payment.razorpayOrderId,
+            amount: data.payment.amount,
+            name: config.brand.name,
+            description: data.order.id,
+            prefill: { name, email, contact: phone },
+          });
+          const verify = await fetch("/api/checkout/verify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ orderId: data.order.id, ...result }),
+          });
+          const verified = await verify.json();
+          if (!verify.ok) throw new Error(verified.error || "Payment could not be verified");
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : "Payment failed";
+          throw new Error(
+            `${reason}. Order ${data.order.id} is saved as awaiting payment; place the order again to retry.`,
+          );
+        }
+      }
       clear();
       setOrderId(data.order.id);
     } catch (err) {

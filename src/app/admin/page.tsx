@@ -12,6 +12,7 @@ import {
   LogOut,
   Menu,
   Pencil,
+  Bell,
   Plus,
   RefreshCw,
   Search,
@@ -35,6 +36,7 @@ import {
   type HomeStep,
   type LeadRecord,
   type MemberGender,
+  type LeadRequest,
   type Order,
   type PartnerReferral,
   type PayoutRequest,
@@ -154,6 +156,14 @@ const emptyProduct = (): Product => ({
   active: true,
   featured: false,
 });
+
+const leadStatusLabel: Record<LeadRequest["status"], string> = {
+  submitted: "Waiting for review",
+  approved: "Approved · awaiting member payment",
+  paid: "Paid · contacts unlocked",
+  fulfilled: "Contacts shared",
+  rejected: "Rejected",
+};
 
 /** Everyone who reached the referral target, with their latest reward record. */
 function rewardRows(config: StoreConfig) {
@@ -305,6 +315,7 @@ export default function AdminPage() {
   const [productEditor, setProductEditor] = useState<Product | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
   const [rewardPanel, setRewardPanel] = useState<"eligible" | "requests">("eligible");
+  const [notesOpen, setNotesOpen] = useState(false);
   const editingRef = useRef(false);
   const reloadRef = useRef<() => void>(() => undefined);
   const [orderEditor, setOrderEditor] = useState<Order | null>(null);
@@ -403,10 +414,15 @@ export default function AdminPage() {
         payouts.filter((item) => item.status === "submitted").length,
       pay: payouts.filter((item) => item.status === "approved").length,
       leads: (draft?.leadRequests ?? []).filter(
-        (item) => item.status === "submitted" || item.status === "paid",
+        (item) =>
+          item.status === "submitted" ||
+          (item.status === "paid" && item.assignedLeadIds.length === 0),
       ).length,
     };
   }, [draft, eligible]);
+
+  const adminNotes = (draft?.notifications ?? []).filter((note) => note.audience === "admin");
+  const unreadNotes = adminNotes.filter((note) => !note.read).length;
 
   const badges: Partial<Record<TabId, number>> = {
     payouts: pending.approve + pending.pay,
@@ -652,6 +668,7 @@ export default function AdminPage() {
       payoutRequests: next.payoutRequests,
       leadPool: next.leadPool,
       leadRequests: next.leadRequests,
+      notifications: next.notifications,
     };
     setDraft((current) => current && { ...current, ...live });
     setSavedSnapshot((current) => JSON.stringify({ ...JSON.parse(current), ...live }));
@@ -675,9 +692,20 @@ export default function AdminPage() {
     return member ? `${member.name} · ${member.referralCode}` : id;
   }
 
+  /** Notification links look like "payouts" or "members:attributions". */
+  function openLink(link?: string) {
+    const [target, panel] = (link || "overview").split(":");
+    if (!tabs.some((item) => item.id === target)) return;
+    if (target === "members" && (panel === "members" || panel === "attributions")) {
+      setMemberPanel(panel);
+    }
+    openTab(target as TabId);
+  }
+
   function openTab(next: TabId) {
     setTab(next);
     setMenuOpen(false);
+    setNotesOpen(false);
     setMessage("");
     setError("");
     reloadRef.current();
@@ -770,6 +798,7 @@ export default function AdminPage() {
   const leadPoolPage = paginate(draft.leadPool, pages.leadPool);
   const leadRequestPage = paginate(draft.leadRequests, pages.leadRequests);
   const eligiblePage = paginate(eligible, pages.eligible);
+  const availableLeads = draft.leadPool.filter((lead) => lead.status === "available").length;
   const memberPhone = (id: string) => draft.members.find((entry) => entry.id === id)?.phone || "";
   const rewardsReady = draft.referral.rewardsEnabled && draft.referral.rewardAmount > 0;
 
@@ -876,6 +905,70 @@ export default function AdminPage() {
                 Unsaved changes
               </span>
             )}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setNotesOpen((open) => !open)}
+                className="btn-outline relative !px-3 !py-2 text-sm"
+                aria-label={unreadNotes > 0 ? `${unreadNotes} new notifications` : "Notifications"}
+                aria-expanded={notesOpen}
+              >
+                <Bell size={15} />
+                {unreadNotes > 0 && (
+                  <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[11px] font-bold text-white">
+                    {unreadNotes}
+                  </span>
+                )}
+              </button>
+              {notesOpen && (
+                <div className="absolute right-0 top-full z-50 mt-2 flex max-h-[70dvh] w-[min(92vw,380px)] flex-col rounded-3xl border border-white/10 bg-navy-900 shadow-2xl">
+                  <div className="flex items-center justify-between gap-2 border-b border-white/8 px-4 py-3">
+                    <p className="text-sm font-semibold text-white">Notifications</p>
+                    {unreadNotes > 0 && (
+                      <button
+                        type="button"
+                        className="text-xs text-gold-400 underline"
+                        onClick={() => adminAction("/api/admin/notifications", "PATCH", {})}
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="admin-scroll flex-1 p-2">
+                    {adminNotes.length === 0 && (
+                      <p className="px-3 py-4 text-sm text-muted">No notifications yet.</p>
+                    )}
+                    {adminNotes.slice(0, 40).map((note) => (
+                      <button
+                        key={note.id}
+                        type="button"
+                        onClick={() => {
+                          if (!note.read) {
+                            adminAction("/api/admin/notifications", "PATCH", { ids: [note.id] });
+                          }
+                          openLink(note.link);
+                        }}
+                        className={`mb-1 block w-full rounded-2xl px-3 py-2.5 text-left text-sm hover:bg-white/5 ${
+                          note.read ? "" : "bg-gold-500/10"
+                        }`}
+                      >
+                        <span className="flex items-center justify-between gap-2 text-white">
+                          {note.title}
+                          {!note.read && <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" />}
+                        </span>
+                        <span className="mt-0.5 block text-xs text-muted">{note.body}</span>
+                        <span className="mt-0.5 block text-[11px] text-muted/70">
+                          {new Date(note.createdAt).toLocaleString("en-IN", {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          })}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => reloadRef.current()}
@@ -2197,7 +2290,13 @@ export default function AdminPage() {
                 />
               </section>
               <section className="flex min-h-[280px] flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
-                <div className="px-4 py-3 text-sm font-semibold text-white">Member lead requests</div>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                  <p className="text-sm font-semibold text-white">Member referral requests</p>
+                  <p className="text-xs text-muted">
+                    Approve → member gets a notification and pays → contacts unlock. Pool:{" "}
+                    {availableLeads} available.
+                  </p>
+                </div>
                 <div className="admin-scroll flex-1 px-2">
                   <table className="w-full min-w-[760px] text-left text-sm">
                     <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
@@ -2217,51 +2316,76 @@ export default function AdminPage() {
                           <td className="px-3 py-2.5">
                             {request.quantity} · {formatINR(request.totalCost)}
                           </td>
-                          <td className="px-3 py-2.5">{request.status}</td>
+                          <td className="px-3 py-2.5">
+                            <p className="text-white">{leadStatusLabel[request.status]}</p>
+                            {request.paymentRef && (
+                              <p className="text-xs text-muted">
+                                {request.paymentProvider} · {request.paymentRef}
+                              </p>
+                            )}
+                            {request.adminRemark && (
+                              <p className="text-xs text-muted">Note: {request.adminRemark}</p>
+                            )}
+                          </td>
                           <td className="px-3 py-2.5">
                             <div className="flex flex-wrap gap-2">
-                              {request.status === "submitted" && (
+                              {(request.status === "submitted" ||
+                                (request.status === "paid" && request.assignedLeadIds.length === 0)) && (
+                                <button
+                                  type="button"
+                                  disabled={availableLeads < request.quantity}
+                                  title={
+                                    availableLeads < request.quantity
+                                      ? `Add ${request.quantity - availableLeads} more contacts to the lead pool first`
+                                      : undefined
+                                  }
+                                  className="btn-gold !px-3 !py-1.5 text-xs disabled:opacity-40"
+                                  onClick={() =>
+                                    adminAction("/api/admin/lead-requests", "PATCH", {
+                                      id: request.id,
+                                      action: "approve",
+                                    })
+                                  }
+                                >
+                                  {request.status === "paid" ? "Share contacts" : "Approve"}
+                                </button>
+                              )}
+                              {request.status === "approved" && (
                                 <button
                                   type="button"
                                   className="rounded-full border border-white/10 px-2.5 py-1 text-xs"
-                                  onClick={async () => {
-                                    await fetch("/api/admin/lead-requests", {
-                                      method: "PATCH",
-                                      headers: { "Content-Type": "application/json" },
-                                      body: JSON.stringify({ id: request.id, action: "paid" }),
-                                    });
-                                    await reloadAdminStore();
-                                  }}
+                                  onClick={() =>
+                                    setConfirmDelete({
+                                      title: "Record offline payment",
+                                      detail: `Only if ${memberLabel(request.memberId)} paid ${formatINR(request.totalCost)} by bank or cash. This unlocks the contacts for them.`,
+                                      confirmLabel: "Mark paid",
+                                      onConfirm: () => {
+                                        adminAction("/api/admin/lead-requests", "PATCH", {
+                                          id: request.id,
+                                          action: "paid",
+                                        });
+                                      },
+                                    })
+                                  }
                                 >
                                   Mark paid
                                 </button>
                               )}
-                              {(request.status === "submitted" || request.status === "paid") && (
-                                <button
-                                  type="button"
-                                  className="rounded-full border border-white/10 px-2.5 py-1 text-xs"
-                                  onClick={async () => {
-                                    const response = await fetch("/api/admin/lead-requests", {
-                                      method: "PATCH",
-                                      headers: { "Content-Type": "application/json" },
-                                      body: JSON.stringify({ id: request.id, action: "fulfill" }),
-                                    });
-                                    const data = await response.json();
-                                    if (!response.ok) setError(data.error || "Could not share leads");
-                                    await reloadAdminStore();
-                                  }}
-                                >
-                                  Share leads
-                                </button>
-                              )}
-                              {(request.status === "submitted" || request.status === "paid") && (
+                              {(request.status === "submitted" || request.status === "approved") && (
                                 <button
                                   type="button"
                                   className="rounded-full border border-red-400/20 px-2.5 py-1 text-xs text-red-300"
                                   onClick={() =>
-                                    adminAction("/api/admin/lead-requests", "PATCH", {
-                                      id: request.id,
-                                      action: "reject",
+                                    setConfirmDelete({
+                                      title: "Reject request",
+                                      detail: `${request.id} · ${memberLabel(request.memberId)}. Reserved contacts go back to the pool and the member is notified.`,
+                                      confirmLabel: "Reject",
+                                      onConfirm: () => {
+                                        adminAction("/api/admin/lead-requests", "PATCH", {
+                                          id: request.id,
+                                          action: "reject",
+                                        });
+                                      },
                                     })
                                   }
                                 >

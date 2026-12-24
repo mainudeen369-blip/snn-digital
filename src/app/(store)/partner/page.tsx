@@ -2,10 +2,19 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Copy, Link2, Lock, Wallet } from "lucide-react";
+import { Bell, Copy, Link2, Lock, Wallet } from "lucide-react";
 import { FadeUp } from "@/components/Motion";
 import { useStore } from "@/context/StoreContext";
+import { payWithRazorpay } from "@/lib/razorpay-client";
 import { formatINR, peopleCount } from "@/lib/store/schema";
+
+const leadStatus: Record<string, { label: string; className: string }> = {
+  submitted: { label: "Waiting for Admin review", className: "bg-white/5 text-silver" },
+  approved: { label: "Approved · payment due", className: "bg-gold-500/15 text-gold-400" },
+  paid: { label: "Paid · contacts unlocked", className: "bg-emerald-500/15 text-emerald-400" },
+  fulfilled: { label: "Contacts shared", className: "bg-emerald-500/15 text-emerald-400" },
+  rejected: { label: "Rejected", className: "bg-red-500/15 text-red-300" },
+};
 
 type LevelStatus = "locked" | "in_progress" | "pending_verification" | "completed";
 
@@ -40,14 +49,26 @@ type Dashboard = {
     adminRemark?: string;
     paymentRef?: string;
   }[];
+  hasOpenLeadRequest: boolean;
+  paymentProvider: string;
   leadRequests: {
     id: string;
     quantity: number;
     unitCost: number;
     totalCost: number;
     status: string;
+    adminRemark?: string;
+    paymentRef?: string;
     createdAt: string;
   }[];
+  notifications: {
+    id: string;
+    title: string;
+    body: string;
+    read: boolean;
+    createdAt: string;
+  }[];
+  unreadNotifications: number;
   assignedLeads: {
     id: string;
     name: string;
@@ -83,6 +104,7 @@ export default function PartnerPage() {
   const [showWithdraw, setShowWithdraw] = useState(false);
   const [showLeads, setShowLeads] = useState(false);
   const [leadQty, setLeadQty] = useState(1);
+  const [payingId, setPayingId] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [origin, setOrigin] = useState("");
@@ -117,6 +139,9 @@ export default function PartnerPage() {
       setError(err instanceof Error ? err.message : "Could not load dashboard");
       setAuthChecked(true);
     });
+    // Admin decisions show up without reloading the page.
+    const timer = setInterval(() => loadDashboard().catch(() => undefined), 30000);
+    return () => clearInterval(timer);
   }, []);
 
   const level1Target = dashboard?.level1Cap || config.referral.level1Cap;
@@ -198,9 +223,54 @@ export default function PartnerPage() {
     }
     setShowLeads(false);
     setMessage(
-      `Referral request submitted for ${formatINR(data.leadRequest.totalCost)}. Admin will share leads after payment confirmation.`,
+      `Request sent for ${formatINR(data.leadRequest.totalCost)}. You will get a notification here when Admin approves it, then you can pay and view the contacts.`,
     );
     await loadDashboard();
+  }
+
+  async function payForLeads(requestId: string, amount: number) {
+    setError("");
+    setMessage("");
+    setPayingId(requestId);
+    try {
+      const response = await fetch("/api/partner/leads/pay", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: requestId }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not start payment");
+      if (!data.paid) {
+        const result = await payWithRazorpay({
+          keyId: data.payment.keyId,
+          orderId: data.payment.razorpayOrderId,
+          amount: data.payment.amount,
+          name: config.brand.name,
+          description: `Referral contacts ${requestId}`,
+          prefill: { name: dashboard?.member.name, contact: dashboard?.member.phone },
+        });
+        const confirm = await fetch("/api/partner/leads/pay", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: requestId, ...result }),
+        });
+        const confirmed = await confirm.json();
+        if (!confirm.ok) throw new Error(confirmed.error || "Payment could not be verified");
+      }
+      setMessage(`Paid ${formatINR(amount)}. Your referral contacts are unlocked below.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Payment failed");
+    } finally {
+      setPayingId("");
+      await loadDashboard();
+      window.dispatchEvent(new Event("snn-auth"));
+    }
+  }
+
+  async function markNotificationsRead() {
+    await fetch("/api/partner/notifications", { method: "PATCH" });
+    await loadDashboard();
+    window.dispatchEvent(new Event("snn-auth"));
   }
 
   if (!config.partnerPreview.enabled) {
@@ -271,8 +341,51 @@ export default function PartnerPage() {
         {message && <p className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">{message}</p>}
         {error && <p className="text-sm text-red-300">{error}</p>}
 
-        <div className="grid gap-4 lg:grid-cols-3">
-          <FadeUp className="lg:col-span-2">
+        <div id="notifications" className="scroll-mt-28 rounded-[2rem] border border-white/8 bg-navy-800/35 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 font-display text-3xl text-silver">
+              <Bell size={22} className="text-gold-400" />
+              Notifications
+              {dashboard.unreadNotifications > 0 && (
+                <span className="rounded-full bg-red-500 px-2 py-0.5 font-sans text-xs font-semibold text-white">
+                  {dashboard.unreadNotifications} new
+                </span>
+              )}
+            </h2>
+            {dashboard.unreadNotifications > 0 && (
+              <button type="button" className="btn-outline !px-3 !py-2 text-sm" onClick={markNotificationsRead}>
+                Mark all as read
+              </button>
+            )}
+          </div>
+          <div className="mt-4 max-h-72 space-y-2 overflow-y-auto pr-1 text-sm">
+            {dashboard.notifications.length === 0 && (
+              <p className="text-muted">No notifications yet.</p>
+            )}
+            {dashboard.notifications.map((note) => (
+              <div
+                key={note.id}
+                className={`rounded-2xl border px-4 py-3 ${
+                  note.read ? "border-white/8" : "border-gold-500/40 bg-gold-500/5"
+                }`}
+              >
+                <p className="flex items-center justify-between gap-3 font-medium text-white">
+                  {note.title}
+                  <span className="shrink-0 text-xs font-normal text-muted">
+                    {new Date(note.createdAt).toLocaleString("en-IN", {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
+                  </span>
+                </p>
+                <p className="mt-1 text-muted">{note.body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <FadeUp className="min-w-0 lg:col-span-2">
             <div className="rounded-[2rem] glass gold-border p-6 md:p-7">
               <p className="text-xs uppercase tracking-[0.16em] text-gold-400">
                 Your referral link
@@ -333,9 +446,14 @@ export default function PartnerPage() {
           <div className="rounded-[2rem] border border-white/8 bg-navy-800/35 p-6">
             <h2 className="font-display text-3xl text-silver">Need referrals?</h2>
             <p className="mt-2 text-sm text-muted">
-              If you cannot find referrals, request leads from Admin. Each shared referral
-              costs {formatINR(dashboard.leadCost)}.
+              If you cannot find referrals, request contacts from Admin. Each contact costs{" "}
+              {formatINR(dashboard.leadCost)}. You pay only after Admin approves the request.
             </p>
+            {dashboard.hasOpenLeadRequest && (
+              <p className="mt-2 text-sm text-gold-400">
+                You have a request in progress. See Referral requests below.
+              </p>
+            )}
             <button
               type="button"
               disabled={!dashboard.canRequestLeads}
@@ -440,22 +558,55 @@ export default function PartnerPage() {
 
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-[2rem] border border-white/8 bg-navy-800/35 p-6">
-            <h2 className="font-display text-3xl text-silver">Lead requests</h2>
-            <div className="mt-4 space-y-2 text-sm">
-              {dashboard.leadRequests.length === 0 && <p className="text-muted">No lead requests yet.</p>}
-              {dashboard.leadRequests.map((request) => (
-                <p key={request.id} className="text-silver/90">
-                  {request.id} · {request.quantity} × {formatINR(request.unitCost)} ={" "}
-                  {formatINR(request.totalCost)} · {request.status}
-                </p>
-              ))}
+            <h2 className="font-display text-3xl text-silver">Referral requests</h2>
+            <div className="mt-4 space-y-3 text-sm">
+              {dashboard.leadRequests.length === 0 && <p className="text-muted">No referral requests yet.</p>}
+              {dashboard.leadRequests.map((request) => {
+                const status = leadStatus[request.status] || leadStatus.submitted;
+                return (
+                  <div key={request.id} className="rounded-2xl border border-white/8 px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-white">
+                        {request.quantity} × {formatINR(request.unitCost)} ={" "}
+                        {formatINR(request.totalCost)}
+                      </p>
+                      <span className={`rounded-full px-2.5 py-1 text-xs ${status.className}`}>
+                        {status.label}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">
+                      {request.id} · {new Date(request.createdAt).toLocaleDateString("en-IN")}
+                      {request.paymentRef ? ` · Ref ${request.paymentRef}` : ""}
+                    </p>
+                    {request.adminRemark && (
+                      <p className="mt-1 text-xs text-silver/80">Admin note: {request.adminRemark}</p>
+                    )}
+                    {request.status === "approved" && (
+                      <button
+                        type="button"
+                        disabled={payingId === request.id}
+                        onClick={() => payForLeads(request.id, request.totalCost)}
+                        className="btn-emerald mt-3 !py-2 text-sm disabled:opacity-60"
+                      >
+                        <Wallet size={15} />
+                        {payingId === request.id
+                          ? "Processing..."
+                          : `Pay ${formatINR(request.totalCost)} and view contacts`}
+                      </button>
+                    )}
+                    {request.status === "approved" && dashboard.paymentProvider === "mock" && (
+                      <p className="mt-2 text-xs text-muted">Demo payment: no money is charged.</p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
           <div className="rounded-[2rem] border border-white/8 bg-navy-800/35 p-6">
-            <h2 className="font-display text-3xl text-silver">Shared referrals</h2>
+            <h2 className="font-display text-3xl text-silver">Your referral contacts</h2>
             <div className="mt-4 space-y-3 text-sm">
               {dashboard.assignedLeads.length === 0 && (
-                <p className="text-muted">Admin-shared referral contacts appear here after fulfilment.</p>
+                <p className="text-muted">Contacts appear here after you pay for an approved request.</p>
               )}
               {dashboard.assignedLeads.map((lead) => (
                 <div key={lead.id} className="rounded-2xl border border-white/8 px-4 py-3">
@@ -464,6 +615,7 @@ export default function PartnerPage() {
                     {lead.phone}
                     {lead.email ? ` · ${lead.email}` : ""} · {lead.packageInterest}
                   </p>
+                  {lead.notes && <p className="mt-1 text-xs text-silver/80">{lead.notes}</p>}
                 </div>
               ))}
             </div>
@@ -518,8 +670,8 @@ export default function PartnerPage() {
             <div className="w-full max-w-lg rounded-3xl border border-gold-500/30 bg-navy-900 p-6 shadow-2xl">
               <h3 className="font-display text-3xl text-silver">Request referrals</h3>
               <p className="mt-2 text-sm text-muted">
-                Admin shares prospect contacts from the lead pool. Cost is{" "}
-                {formatINR(dashboard.leadCost)} per referral.
+                Admin reviews your request first. After approval you get a notification, pay{" "}
+                {formatINR(dashboard.leadCost)} per contact, and the contacts unlock at once.
               </p>
               <form className="mt-5 space-y-3" onSubmit={submitLeadRequest}>
                 <label className="block text-sm">

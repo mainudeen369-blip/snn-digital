@@ -1,6 +1,13 @@
 import { hashPassword, toPublicMember, verifyPassword } from "@/lib/member-auth";
 import { isValidIndianMobile, normalizeIndianMobile, phonesMatch } from "@/lib/phone";
+import { markNotificationsRead, memberNotifications, notify } from "@/lib/notifications";
+import {
+  createRazorpayPayment,
+  resolvePaymentProvider,
+  STRIPE_NOT_READY,
+} from "@/lib/payments";
 import { mutateStore, getStoreConfig } from "@/lib/store/repository";
+import { formatINR } from "@/lib/store/schema";
 import type {
   LeadRecord,
   LeadRequest,
@@ -156,6 +163,39 @@ export async function registerMember(input: {
       };
       config.attributions = [attribution, ...config.attributions];
     }
+
+    notify(config, {
+      audience: "admin",
+      title: referrer ? "New referral joined" : "New member joined",
+      body: `${name} · ${phone}${referrer ? ` · referred by ${referrer.name} (${referrer.referralCode})` : ""}`,
+      link: referrer ? "members:attributions" : "members",
+    });
+    if (referrer) {
+      const cap = config.referral.level1Cap;
+      const count = qualifiedReferralCount(config, referrer.id);
+      notify(config, {
+        audience: "member",
+        memberId: referrer.id,
+        title: "New referral joined",
+        body: `${maskName(name)} joined with your code. Progress: ${count} of ${cap}.`,
+        link: "/partner",
+      });
+      if (count === cap) {
+        notify(config, {
+          audience: "admin",
+          title: "Referral target reached",
+          body: `${referrer.name} reached ${cap} referrals. Review the reward.`,
+          link: "payouts",
+        });
+        notify(config, {
+          audience: "member",
+          memberId: referrer.id,
+          title: "Referral target reached",
+          body: `You reached ${cap} referrals. Admin will review your reward.`,
+          link: "/partner",
+        });
+      }
+    }
   });
 
   if (!created) throw new Error("Could not create account");
@@ -209,8 +249,18 @@ export async function partnerDashboard(memberId: string) {
   const unlocked = qualifiedCount >= config.referral.level1Cap;
   const payouts = config.payoutRequests.filter((entry) => entry.memberId === memberId);
   const leadRequests = config.leadRequests.filter((entry) => entry.memberId === memberId);
+  // Reserved contacts stay hidden until the member has paid for them.
+  const unlockedLeadIds = new Set(
+    leadRequests
+      .filter((entry) => entry.status === "paid" || entry.status === "fulfilled")
+      .flatMap((entry) => entry.assignedLeadIds),
+  );
+  const openLeadRequest = leadRequests.some(
+    (entry) => entry.status === "submitted" || entry.status === "approved",
+  );
+  const notifications = memberNotifications(config, memberId);
   const assignedLeads = config.leadPool
-    .filter((lead) => lead.assignedToMemberId === memberId)
+    .filter((lead) => lead.assignedToMemberId === memberId && unlockedLeadIds.has(lead.id))
     .map((lead) => ({
       id: lead.id,
       name: lead.name,
@@ -246,11 +296,17 @@ export async function partnerDashboard(memberId: string) {
       (needsBankDetails ||
         (unlocked && config.referral.rewardAmount > 0 && !openPayout && !paidPayout)),
     canRequestLeads:
-      config.referral.leadRequestsEnabled && qualifiedCount < config.referral.level1Cap,
+      config.referral.leadRequestsEnabled &&
+      qualifiedCount < config.referral.level1Cap &&
+      !openLeadRequest,
+    hasOpenLeadRequest: openLeadRequest,
+    paymentProvider: resolvePaymentProvider(config),
     referrals,
     payouts,
-    leadRequests,
+    leadRequests: leadRequests.map(({ gatewayOrderId: _gateway, ...entry }) => entry),
     assignedLeads,
+    notifications: notifications.slice(0, 30),
+    unreadNotifications: notifications.filter((entry) => !entry.read).length,
     levels: config.referral.levels,
     sequentialUnlock: config.referral.sequentialUnlock,
   };
@@ -290,6 +346,12 @@ export async function submitPayoutRequest(
     if (approved) {
       Object.assign(approved, bank);
       created = approved;
+      notify(config, {
+        audience: "admin",
+        title: "Bank details added",
+        body: `${member.name} added bank details for the approved ${formatINR(approved.amount)} reward. Ready to pay.`,
+        link: "payouts",
+      });
       return;
     }
     if (!rewardUnlocked(config, memberId)) {
@@ -315,6 +377,12 @@ export async function submitPayoutRequest(
       createdAt: now(),
     };
     config.payoutRequests = [created, ...config.payoutRequests];
+    notify(config, {
+      audience: "admin",
+      title: "Reward payout requested",
+      body: `${member.name} requested ${formatINR(created.amount)}.`,
+      link: "payouts",
+    });
   });
   if (!created) throw new Error("Could not submit payout request");
   return created;
@@ -327,9 +395,20 @@ export async function submitLeadRequest(memberId: string, quantity: number) {
       throw new Error("Referral requests are currently closed");
     }
     const qty = Math.floor(quantity);
-    if (qty < 1 || qty > 20) throw new Error("Request between 1 and 20 referrals");
+    if (!Number.isFinite(qty) || qty < 1 || qty > 20) throw new Error("Request between 1 and 20 referrals");
     if (qualifiedReferralCount(config, memberId) >= config.referral.level1Cap) {
       throw new Error("Level 1 is already complete");
+    }
+    const member = config.members.find((entry) => entry.id === memberId);
+    if (!member) throw new Error("Account not found");
+    if (
+      config.leadRequests.some(
+        (entry) =>
+          entry.memberId === memberId &&
+          (entry.status === "submitted" || entry.status === "approved"),
+      )
+    ) {
+      throw new Error("You already have a referral request in progress");
     }
     const unitCost = config.referral.leadCost;
     created = {
@@ -343,6 +422,12 @@ export async function submitLeadRequest(memberId: string, quantity: number) {
       createdAt: now(),
     };
     config.leadRequests = [created, ...config.leadRequests];
+    notify(config, {
+      audience: "admin",
+      title: "New referral request",
+      body: `${member.name} requested ${qty} referral contacts (${formatINR(created.totalCost)}). Review and approve.`,
+      link: "leads",
+    });
   });
   if (!created) throw new Error("Could not submit referral request");
   return created;
@@ -436,6 +521,13 @@ export async function adminApproveReward(memberId: string) {
       },
       ...config.payoutRequests,
     ];
+    notify(config, {
+      audience: "member",
+      memberId,
+      title: "Reward approved",
+      body: `Your ${formatINR(config.referral.rewardAmount)} reward is approved. Add your bank details on the Partner page so we can pay you.`,
+      link: "/partner",
+    });
   });
 }
 
@@ -467,6 +559,7 @@ export async function adminReviewPayout(
     if (status === "paid" && !paymentRef) {
       throw new Error("Enter the bank / UPI payment reference before marking paid");
     }
+    const previous = payout.status;
     Object.assign(payout, {
       status,
       paymentRef,
@@ -476,6 +569,28 @@ export async function adminReviewPayout(
       ifsc: changes.ifsc?.trim().toUpperCase() ?? payout.ifsc,
       reviewedAt: now(),
     });
+    if (previous === status) return;
+    const remark = payout.adminRemark ? ` Note: ${payout.adminRemark}` : "";
+    const messages: Partial<Record<PayoutRequest["status"], [string, string]>> = {
+      approved: [
+        "Reward approved",
+        payout.accountNumber
+          ? `Your ${formatINR(payout.amount)} reward is approved. Payment will be sent soon.`
+          : `Your ${formatINR(payout.amount)} reward is approved. Add your bank details on the Partner page.`,
+      ],
+      paid: ["Reward paid", `${formatINR(payout.amount)} has been sent. Reference ${paymentRef}.`],
+      rejected: ["Reward request rejected", `Your reward request was not approved.${remark}`],
+    };
+    const message = messages[status];
+    if (message) {
+      notify(config, {
+        audience: "member",
+        memberId: payout.memberId,
+        title: message[0],
+        body: message[1],
+        link: "/partner",
+      });
+    }
   });
 }
 
@@ -525,52 +640,207 @@ export async function adminDeleteLead(leadId: string) {
   });
 }
 
+export type LeadReviewAction = "approve" | "paid" | "reject";
+
+function memberName(config: StoreConfig, memberId: string) {
+  return config.members.find((entry) => entry.id === memberId)?.name || "Member";
+}
+
+function releaseLeads(config: StoreConfig, request: LeadRequest) {
+  const ids = new Set(request.assignedLeadIds);
+  config.leadPool = config.leadPool.map((lead) =>
+    ids.has(lead.id) && lead.status === "assigned"
+      ? { ...lead, status: "available", assignedToMemberId: undefined }
+      : lead,
+  );
+  request.assignedLeadIds = [];
+}
+
+/**
+ * approve: reserve contacts and ask the member to pay.
+ * paid: record an offline payment (bank transfer, cash) and unlock the contacts.
+ * reject: close the request and put any reserved contacts back in the pool.
+ */
 export async function adminReviewLeadRequest(
   requestId: string,
-  action: "paid" | "fulfill" | "reject",
+  action: LeadReviewAction,
   adminRemark?: string,
 ) {
   await mutateStore((config) => {
     const request = config.leadRequests.find((entry) => entry.id === requestId);
     if (!request) throw new Error("Referral request not found");
+    const remark = adminRemark?.trim() || undefined;
+    const count = `${request.quantity} referral contact${request.quantity === 1 ? "" : "s"}`;
 
     if (action === "reject") {
+      if (request.status !== "submitted" && request.status !== "approved") {
+        throw new Error("Only requests waiting for review or payment can be rejected");
+      }
+      releaseLeads(config, request);
       request.status = "rejected";
-      request.adminRemark = adminRemark;
+      request.adminRemark = remark;
       request.reviewedAt = now();
+      notify(config, {
+        audience: "member",
+        memberId: request.memberId,
+        title: "Referral request rejected",
+        body: `Your request for ${count} was not approved.${remark ? ` Note: ${remark}` : ""}`,
+        link: "/partner",
+      });
       return;
     }
 
     if (action === "paid") {
-      if (request.status !== "submitted") {
-        throw new Error("Only submitted requests can be marked paid");
+      if (request.status !== "approved") {
+        throw new Error("Approve the request before recording a payment");
       }
       request.status = "paid";
-      request.adminRemark = adminRemark;
+      request.paymentProvider = "manual";
+      request.paymentRef = remark || "Recorded by admin";
+      request.paidAt = now();
       request.reviewedAt = now();
+      notify(config, {
+        audience: "member",
+        memberId: request.memberId,
+        title: "Referral contacts unlocked",
+        body: `Payment confirmed. Your ${count} are now visible on the Partner page.`,
+        link: "/partner",
+      });
       return;
     }
 
-    if (request.status !== "paid" && request.status !== "submitted") {
-      throw new Error("Mark the request paid before sharing referrals");
+    // Requests marked paid in the older flow still need their contacts shared.
+    const legacyPaid = request.status === "paid" && request.assignedLeadIds.length === 0;
+    if (request.status !== "submitted" && !legacyPaid) {
+      throw new Error("This request has already been reviewed");
     }
-
     const available = config.leadPool.filter((lead) => lead.status === "available");
     if (available.length < request.quantity) {
       throw new Error(
-        `Need ${request.quantity} available leads in the pool. Add more leads first.`,
+        `Only ${available.length} contacts are available in the lead pool. Add ${request.quantity - available.length} more first.`,
       );
     }
-    const assigned = available.slice(0, request.quantity);
-    const assignedIds = assigned.map((lead) => lead.id);
+    const assignedIds = available.slice(0, request.quantity).map((lead) => lead.id);
     config.leadPool = config.leadPool.map((lead) =>
       assignedIds.includes(lead.id)
         ? { ...lead, status: "assigned", assignedToMemberId: request.memberId }
         : lead,
     );
-    request.status = "fulfilled";
     request.assignedLeadIds = assignedIds;
-    request.adminRemark = adminRemark;
+    request.status = legacyPaid ? "paid" : "approved";
+    request.adminRemark = remark;
     request.reviewedAt = now();
+    notify(config, {
+      audience: "member",
+      memberId: request.memberId,
+      title: legacyPaid ? "Referral contacts unlocked" : "Referral request approved",
+      body: legacyPaid
+        ? `Your ${count} are now visible on the Partner page.`
+        : `Your request for ${count} is approved. Pay ${formatINR(request.totalCost)} on the Partner page to view them.`,
+      link: "/partner",
+    });
+  });
+}
+
+function completeLeadPayment(
+  config: StoreConfig,
+  request: LeadRequest,
+  payment: { provider: string; ref: string },
+) {
+  request.status = "paid";
+  request.paymentProvider = payment.provider;
+  request.paymentRef = payment.ref;
+  request.paidAt = now();
+  const count = `${request.quantity} referral contact${request.quantity === 1 ? "" : "s"}`;
+  notify(config, {
+    audience: "admin",
+    title: "Referral payment received",
+    body: `${memberName(config, request.memberId)} paid ${formatINR(request.totalCost)} for ${count} (${payment.ref}).`,
+    link: "leads",
+  });
+  notify(config, {
+    audience: "member",
+    memberId: request.memberId,
+    title: "Payment received",
+    body: `Your ${count} are unlocked below.`,
+    link: "/partner",
+  });
+}
+
+function findPayableRequest(config: StoreConfig, memberId: string, requestId: string) {
+  const request = config.leadRequests.find(
+    (entry) => entry.id === requestId && entry.memberId === memberId,
+  );
+  if (!request) throw new Error("Referral request not found");
+  if (request.status === "paid" || request.status === "fulfilled") {
+    throw new Error("This request is already paid");
+  }
+  if (request.status !== "approved") {
+    throw new Error("Admin has not approved this request yet");
+  }
+  return request;
+}
+
+/** Demo payments complete at once; Razorpay returns an order for the browser to pay. */
+export async function startLeadPayment(memberId: string, requestId: string) {
+  const config = await getStoreConfig();
+  const request = findPayableRequest(config, memberId, requestId);
+  const provider = resolvePaymentProvider(config);
+  if (provider === "stripe") throw new Error(STRIPE_NOT_READY);
+
+  if (provider === "razorpay") {
+    const payment = await createRazorpayPayment({
+      amount: request.totalCost,
+      receipt: request.id,
+      notes: { memberId, purpose: "referral contacts" },
+    });
+    await mutateStore((latest) => {
+      findPayableRequest(latest, memberId, requestId).gatewayOrderId = payment.razorpayOrderId;
+    });
+    return { paid: false, payment };
+  }
+
+  await mutateStore((latest) => {
+    const payable = findPayableRequest(latest, memberId, requestId);
+    completeLeadPayment(latest, payable, { provider: "mock", ref: `MOCK-${payable.id}` });
+  });
+  return { paid: true };
+}
+
+export async function confirmLeadPayment(
+  memberId: string,
+  requestId: string,
+  razorpayOrderId: string,
+  razorpayPaymentId: string,
+) {
+  await mutateStore((config) => {
+    const existing = config.leadRequests.find(
+      (entry) => entry.id === requestId && entry.memberId === memberId,
+    );
+    // The browser can retry after a network drop; the first confirmation wins.
+    if (existing?.status === "paid" && existing.paymentRef === razorpayPaymentId) return;
+    const request = findPayableRequest(config, memberId, requestId);
+    if (request.gatewayOrderId !== razorpayOrderId) {
+      throw new Error("This payment does not belong to this request");
+    }
+    completeLeadPayment(config, request, { provider: "razorpay", ref: razorpayPaymentId });
+  });
+}
+
+export async function markMemberNotificationsRead(memberId: string) {
+  await mutateStore((config) => {
+    markNotificationsRead(
+      config,
+      (entry) => entry.audience === "member" && entry.memberId === memberId,
+    );
+  });
+}
+
+export async function markAdminNotificationsRead(ids?: string[]) {
+  await mutateStore((config) => {
+    markNotificationsRead(
+      config,
+      (entry) => entry.audience === "admin" && (!ids || ids.includes(entry.id)),
+    );
   });
 }
