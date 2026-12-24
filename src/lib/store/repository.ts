@@ -181,6 +181,14 @@ export async function saveStoreConfig(config: StoreConfig) {
   return getStore().saveConfig(config);
 }
 
+export async function mutateStore(
+  mutator: (config: StoreConfig) => StoreConfig | void,
+) {
+  const config = await getStoreConfig();
+  const next = mutator(config) || config;
+  return saveStoreConfig(next);
+}
+
 export async function addStoreOrder(order: Order) {
   const config = await getStoreConfig();
   config.orders = [order, ...config.orders];

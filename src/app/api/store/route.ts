@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { isAdminRequest } from "@/lib/auth";
-import { normalizeStore, publicStoreView } from "@/lib/store/normalize";
+import {
+  adminStoreView,
+  normalizeStore,
+  preservePrivateCollections,
+  publicStoreView,
+} from "@/lib/store/normalize";
 import {
   getStoreConfig,
   saveStoreConfig,
@@ -14,7 +19,7 @@ export async function GET() {
   try {
     const config = await getStoreConfig();
     const admin = await isAdminRequest();
-    const payload = admin ? config : publicStoreView(config);
+    const payload = admin ? adminStoreView(config) : publicStoreView(config);
     return NextResponse.json({
       ...payload,
       meta: {
@@ -41,14 +46,15 @@ export async function PUT(request: Request) {
       ...body,
       brand: { ...current.brand, ...(body.brand || {}) },
       payment: { ...current.payment, ...(body.payment || {}) },
+      auth: { ...current.auth, ...(body.auth || {}) },
       referral: { ...current.referral, ...(body.referral || {}) },
       content: { ...current.content, ...(body.content || {}) },
       partnerPreview: { ...current.partnerPreview, ...(body.partnerPreview || {}) },
       orders: Array.isArray(body.orders) ? body.orders : current.orders,
       schemaVersion: current.schemaVersion,
     });
-    const saved = await saveStoreConfig(parsed);
-    return NextResponse.json(saved);
+    const saved = await saveStoreConfig(preservePrivateCollections(current, parsed));
+    return NextResponse.json(adminStoreView(saved));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Invalid store data";
     return NextResponse.json({ error: message }, { status: 400 });

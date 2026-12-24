@@ -14,10 +14,12 @@ export function Header() {
   const { config } = useStore();
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [accountLabel, setAccountLabel] = useState("Login");
 
   const links = [
     { href: "/", label: "Home" },
     { href: "/shop", label: "Shop" },
+    { href: "/umrah", label: "Umrah" },
     ...(config.referral.enabled
       ? [{ href: "/referral", label: config.content.navReferralLabel }]
       : []),
@@ -32,6 +34,18 @@ export function Header() {
   }, []);
 
   useEffect(() => setOpen(false), [pathname]);
+
+  useEffect(() => {
+    const refreshAccount = () => {
+      fetch("/api/auth/me", { cache: "no-store" })
+        .then((response) => response.json())
+        .then((data) => setAccountLabel(data.authenticated ? "Account" : "Login"))
+        .catch(() => setAccountLabel("Login"));
+    };
+    refreshAccount();
+    window.addEventListener("snn-auth", refreshAccount);
+    return () => window.removeEventListener("snn-auth", refreshAccount);
+  }, [pathname]);
 
   return (
     <header
@@ -85,7 +99,7 @@ export function Header() {
 
         <div className="flex items-center gap-2">
           <Link href="/login" className="btn-outline !px-3.5 !py-2 text-sm">
-            Login
+            {accountLabel}
           </Link>
           <Link
             href="/cart"

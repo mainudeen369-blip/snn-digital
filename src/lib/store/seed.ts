@@ -21,6 +21,11 @@ export const defaultStore: StoreConfig = {
     displayName: "Secure Checkout",
     testMode: true,
   },
+  auth: {
+    otpSignupEnabled: false,
+    otpLoginEnabled: false,
+    otpProvider: "none",
+  },
   shipping: [
     {
       id: "std",
@@ -43,6 +48,9 @@ export const defaultStore: StoreConfig = {
     sequentialUnlock: true,
     rewardsEnabled: false,
     withdrawalsEnabled: false,
+    rewardAmount: 0,
+    leadCost: 50,
+    leadRequestsEnabled: true,
     disclaimer:
       "People counts only. No earning amounts. Rewards require written policy and legal review.",
     headline: "Grow with clarity and trust",
@@ -124,10 +132,11 @@ export const defaultStore: StoreConfig = {
     checkoutEmpty: "Your cart is empty.",
     loginTitle: "Secure login",
     registerTitle: "Create account",
-    loginNote: "Sign in with the email used at checkout to see your live orders.",
+    loginNote:
+      "Register free with your name, age, gender, location and mobile number. Mobile OTP verification and OTP sign-in will be added after the SMS package is connected.",
     partnerEyebrow: "Partner dashboard",
-    partnerPreviewNote: "Preview partner · values managed from Admin",
-    partnerDisabled: "Partner preview is currently hidden by Admin.",
+    partnerPreviewNote: "Live referral tracking for your account",
+    partnerDisabled: "Partner dashboard is currently hidden by Admin.",
     footerExploreTitle: "Explore",
     footerNoteTitle: "Note",
     footerNote:
@@ -150,4 +159,9 @@ export const defaultStore: StoreConfig = {
     ],
   },
   orders: [],
+  members: [],
+  attributions: [],
+  payoutRequests: [],
+  leadPool: [],
+  leadRequests: [],
 };

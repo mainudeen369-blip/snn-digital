@@ -20,6 +20,7 @@ import {
   Truck,
   UserRound,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
@@ -29,9 +30,13 @@ import {
   formatINR,
   slugify,
   type HomeStep,
+  type LeadRecord,
+  type MemberGender,
   type Order,
   type PartnerReferral,
+  type PayoutRequest,
   type Product,
+  type PublicMember,
   type StoreConfig,
 } from "@/lib/store/schema";
 
@@ -44,11 +49,15 @@ const tabs = [
   { id: "payments", label: "Payments", icon: CreditCard },
   { id: "shipping", label: "Shipping", icon: Truck },
   { id: "referral", label: "Referral", icon: Users },
+  { id: "members", label: "Members", icon: UserRound },
+  { id: "payouts", label: "Payouts", icon: Wallet },
+  { id: "leads", label: "Leads", icon: Boxes },
   { id: "partner", label: "Partner", icon: UserRound },
 ] as const;
 
 type TabId = (typeof tabs)[number]["id"];
 type ReferralPanel = "settings" | "levels" | "principles";
+type MemberPanel = "members" | "attributions";
 
 const referralPanels: { id: ReferralPanel; label: string }[] = [
   { id: "settings", label: "Program settings" },
@@ -237,6 +246,7 @@ export default function AdminPage() {
   const [loginError, setLoginError] = useState("");
   const [tab, setTab] = useState<TabId>("overview");
   const [referralPanel, setReferralPanel] = useState<ReferralPanel>("settings");
+  const [memberPanel, setMemberPanel] = useState<MemberPanel>("members");
   const [draft, setDraft] = useState<StoreConfig | null>(null);
   const [savedSnapshot, setSavedSnapshot] = useState("");
   const [message, setMessage] = useState("");
@@ -260,7 +270,19 @@ export default function AdminPage() {
     referralPrinciples: 1,
     partner: 1,
     partnerReferrals: 1,
+    members: 1,
+    attributions: 1,
+    payouts: 1,
+    leadPool: 1,
+    leadRequests: 1,
   });
+  const [memberQuery, setMemberQuery] = useState("");
+  const [memberEditor, setMemberEditor] = useState<PublicMember | null>(null);
+  const [authEditor, setAuthEditor] = useState<
+    "otpSignupEnabled" | "otpLoginEnabled" | "otpProvider" | null
+  >(null);
+  const [leadEditor, setLeadEditor] = useState<LeadRecord | null>(null);
+  const [payoutEditor, setPayoutEditor] = useState<PayoutRequest | null>(null);
   const [productEditor, setProductEditor] = useState<Product | null>(null);
   const [orderEditor, setOrderEditor] = useState<Order | null>(null);
   const [shippingEditor, setShippingEditor] = useState<ShippingRule | null>(null);
@@ -283,6 +305,9 @@ export default function AdminPage() {
     | "sequentialUnlock"
     | "rewardsEnabled"
     | "withdrawalsEnabled"
+    | "rewardAmount"
+    | "leadCost"
+    | "leadRequestsEnabled"
     | "disclaimer"
     | "headline"
     | "intro"
@@ -343,6 +368,11 @@ export default function AdminPage() {
         label: "Sales",
         value: formatINR(paid.reduce((sum, order) => sum + order.total, 0)),
       },
+      { label: "Members", value: String(draft.members.length) },
+      {
+        label: "Pending payouts",
+        value: String(draft.payoutRequests.filter((item) => item.status === "submitted").length),
+      },
     ];
   }, [draft]);
 
@@ -356,6 +386,23 @@ export default function AdminPage() {
       ),
     );
   }, [draft, productQuery]);
+
+  const filteredMembers = useMemo(() => {
+    if (!draft) return [];
+    const query = memberQuery.trim().toLowerCase();
+    if (!query) return draft.members;
+    return draft.members.filter((member) =>
+      [
+        member.name,
+        member.email,
+        member.referralCode,
+        member.phone,
+        member.location,
+        member.gender,
+        member.udid,
+      ].some((value) => String(value || "").toLowerCase().includes(query)),
+    );
+  }, [draft, memberQuery]);
 
   const filteredOrders = useMemo(() => {
     if (!draft) return [];
@@ -380,11 +427,31 @@ export default function AdminPage() {
       ]
     : [];
 
+  const authRows = draft
+    ? [
+        {
+          id: "otpSignupEnabled" as const,
+          label: "Mobile OTP on signup",
+          value: draft.auth.otpSignupEnabled ? "On" : "Off",
+        },
+        {
+          id: "otpLoginEnabled" as const,
+          label: "Mobile OTP on login",
+          value: draft.auth.otpLoginEnabled ? "On" : "Off",
+        },
+        {
+          id: "otpProvider" as const,
+          label: "SMS provider",
+          value: draft.auth.otpProvider,
+        },
+      ]
+    : [];
+
   const referralRows = draft
     ? [
         { id: "enabled" as const, label: "Show program", value: draft.referral.enabled ? "Yes" : "No" },
         { id: "programName" as const, label: "Program name", value: draft.referral.programName },
-        { id: "level1Cap" as const, label: "Level 1 cap", value: String(draft.referral.level1Cap) },
+        { id: "level1Cap" as const, label: "Unlock after referrals", value: String(draft.referral.level1Cap) },
         {
           id: "sequentialUnlock" as const,
           label: "Sequential unlock",
@@ -399,6 +466,21 @@ export default function AdminPage() {
           id: "withdrawalsEnabled" as const,
           label: "Withdrawals",
           value: draft.referral.withdrawalsEnabled ? "On" : "Off",
+        },
+        {
+          id: "rewardAmount" as const,
+          label: "Reward amount",
+          value: formatINR(draft.referral.rewardAmount),
+        },
+        {
+          id: "leadCost" as const,
+          label: "Cost per shared referral",
+          value: formatINR(draft.referral.leadCost),
+        },
+        {
+          id: "leadRequestsEnabled" as const,
+          label: "Lead requests",
+          value: draft.referral.leadRequestsEnabled ? "On" : "Off",
         },
         { id: "disclaimer" as const, label: "Disclaimer", value: draft.referral.disclaimer },
         { id: "headline" as const, label: "Page headline", value: draft.referral.headline },
@@ -463,6 +545,24 @@ export default function AdminPage() {
     await refresh();
     setMessage("Saved. Storefront updated.");
     return true;
+  }
+
+  async function reloadAdminStore() {
+    const storeResponse = await fetch("/api/store", { cache: "no-store" });
+    const store = await storeResponse.json();
+    if (!storeResponse.ok) {
+      setError(store.error || "Could not reload store data");
+      return;
+    }
+    const { meta: _meta, ...config } = store as StoreConfig & { meta?: unknown };
+    const next = normalizeStore(config);
+    setDraft(next);
+    setSavedSnapshot(JSON.stringify(next));
+  }
+
+  function memberLabel(id: string) {
+    const member = draft?.members.find((entry) => entry.id === id);
+    return member ? `${member.name} · ${member.referralCode}` : id;
   }
 
   function openTab(next: TabId) {
@@ -544,7 +644,7 @@ export default function AdminPage() {
   const brandPage = paginate([...brandFields], pages.brand);
   const websitePage = paginate([...contentFields], pages.website);
   const websiteStepPage = paginate(draft.content.homeSteps, pages.websiteSteps);
-  const paymentPage = paginate(paymentRows, pages.payments);
+  const paymentPage = paginate([...paymentRows, ...authRows], pages.payments);
   const shippingPage = paginate(draft.shipping, pages.shipping);
   const referralSettingPage = paginate(referralRows, pages.referralSettings);
   const referralLevelPage = paginate(draft.referral.levels, pages.referralLevels);
@@ -552,6 +652,11 @@ export default function AdminPage() {
   const referralPrinciplePage = paginate(principleRows, pages.referralPrinciples);
   const partnerPage = paginate([...partnerFields], pages.partner);
   const partnerReferralPage = paginate(draft.partnerPreview.referrals, pages.partnerReferrals);
+  const memberPage = paginate(filteredMembers, pages.members);
+  const attributionPage = paginate(draft.attributions, pages.attributions);
+  const payoutPage = paginate(draft.payoutRequests, pages.payouts);
+  const leadPoolPage = paginate(draft.leadPool, pages.leadPool);
+  const leadRequestPage = paginate(draft.leadRequests, pages.leadRequests);
 
   return (
     <div className="flex min-h-dvh lg:h-dvh lg:overflow-hidden">
@@ -683,7 +788,7 @@ export default function AdminPage() {
 
           {tab === "overview" && (
             <div className="grid min-h-0 flex-1 gap-4 lg:grid-rows-[auto_minmax(0,1fr)]">
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                 {stats.map((stat) => (
                   <div
                     key={stat.label}
@@ -1151,19 +1256,50 @@ export default function AdminPage() {
                         <td className="px-3 py-2.5">{row.value}</td>
                         <td className="px-3 py-2.5">
                           <ActionButtons
-                            onEdit={() => setPaymentEditor(row.id)}
+                            onEdit={() => {
+                              if (
+                                row.id === "otpSignupEnabled" ||
+                                row.id === "otpLoginEnabled" ||
+                                row.id === "otpProvider"
+                              ) {
+                                setAuthEditor(row.id);
+                                return;
+                              }
+                              setPaymentEditor(
+                                row.id as "provider" | "displayName" | "testMode",
+                              );
+                            }}
                             onDelete={() =>
                               setConfirmDelete({
-                                title: "Reset payment setting",
+                                title: "Reset setting",
                                 detail: row.label,
-                                onConfirm: () =>
+                                onConfirm: () => {
+                                  if (
+                                    row.id === "otpSignupEnabled" ||
+                                    row.id === "otpLoginEnabled" ||
+                                    row.id === "otpProvider"
+                                  ) {
+                                    setDraft({
+                                      ...draft,
+                                      auth: {
+                                        ...draft.auth,
+                                        [row.id]: defaultStore.auth[row.id],
+                                      },
+                                    });
+                                    return;
+                                  }
+                                  const paymentKey = row.id as
+                                    | "provider"
+                                    | "displayName"
+                                    | "testMode";
                                   setDraft({
                                     ...draft,
                                     payment: {
                                       ...draft.payment,
-                                      [row.id]: defaultStore.payment[row.id],
+                                      [paymentKey]: defaultStore.payment[paymentKey],
                                     },
-                                  }),
+                                  });
+                                },
                               })
                             }
                           />
@@ -1175,7 +1311,8 @@ export default function AdminPage() {
               </div>
               <p className="px-4 py-2 text-xs text-muted">
                 Razorpay keys: {paymentsReady.razorpay ? "ready" : "not added yet"}. Stripe keys:{" "}
-                {paymentsReady.stripe ? "ready" : "not added yet"}.
+                {paymentsReady.stripe ? "ready" : "not added yet"}. Keep mobile OTP off until
+                the SMS package is purchased. Secrets stay in DigitalOcean env.
               </p>
               <PaginationBar
                 page={paymentPage.page}
@@ -1440,6 +1577,394 @@ export default function AdminPage() {
                 />
               </section>
               )}
+            </div>
+          )}
+
+          {tab === "members" && (
+            <div className="flex min-h-0 flex-1 flex-col gap-4">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ["members", "Registered members"],
+                    ["attributions", "Referral tracking"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setMemberPanel(id)}
+                    className={`rounded-full px-4 py-2 text-sm ${
+                      memberPanel === id ? "bg-gold-500 text-navy-950" : "bg-white/5 text-silver"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {memberPanel === "members" && (
+              <section className="flex min-h-[320px] flex-1 flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                  <p className="text-sm font-semibold text-white">Registered members</p>
+                  <label className="relative">
+                    <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+                    <input
+                      value={memberQuery}
+                      onChange={(event) => setMemberQuery(event.target.value)}
+                      placeholder="Search members"
+                      className="admin-input !py-2 pl-8"
+                    />
+                  </label>
+                </div>
+                <div className="admin-scroll flex-1 px-2">
+                  <table className="w-full min-w-[980px] text-left text-sm">
+                    <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Member</th>
+                        <th className="px-3 py-2 font-medium">Profile</th>
+                        <th className="px-3 py-2 font-medium">Code</th>
+                        <th className="px-3 py-2 font-medium">Referred by</th>
+                        <th className="px-3 py-2 font-medium">Qualified</th>
+                        <th className="px-3 py-2 font-medium">Status</th>
+                        <th className="px-3 py-2 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {memberPage.rows.map((member: PublicMember) => {
+                        const qualified = draft.attributions.filter(
+                          (entry) => entry.referrerId === member.id && entry.qualified,
+                        ).length;
+                        return (
+                          <tr key={member.id} className="border-t border-white/8">
+                            <td className="px-3 py-2.5">
+                              <p className="text-white">{member.name}</p>
+                              <p className="text-xs text-muted">{member.email}</p>
+                              <p className="text-xs text-muted">{member.phone || "No mobile"}</p>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <p>
+                                {member.age || "—"} · {member.gender || "—"}
+                              </p>
+                              <p className="text-xs text-muted">{member.location || "—"}</p>
+                              <p className="text-xs text-muted">
+                                UDID {member.udid ? `${member.udid.slice(0, 8)}…` : "—"}
+                              </p>
+                            </td>
+                            <td className="px-3 py-2.5">{member.referralCode}</td>
+                            <td className="px-3 py-2.5">{member.referredByCode || "—"}</td>
+                            <td className="px-3 py-2.5">
+                              {qualified} / {draft.referral.level1Cap}
+                            </td>
+                            <td className="px-3 py-2.5">{member.active ? "Active" : "Disabled"}</td>
+                            <td className="px-3 py-2.5">
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  className="rounded-full border border-white/10 px-2.5 py-1 text-xs"
+                                  onClick={() => setMemberEditor(member)}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="rounded-full border border-white/10 px-2.5 py-1 text-xs"
+                                  onClick={async () => {
+                                    await fetch("/api/admin/members", {
+                                      method: "PATCH",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ id: member.id, active: !member.active }),
+                                    });
+                                    await reloadAdminStore();
+                                  }}
+                                >
+                                  {member.active ? "Disable" : "Enable"}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar
+                  page={memberPage.page}
+                  totalPages={memberPage.totalPages}
+                  total={memberPage.total}
+                  onPage={(page) => setPage("members", page)}
+                />
+              </section>
+              )}
+              {memberPanel === "attributions" && (
+              <section className="flex min-h-[320px] flex-1 flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
+                <div className="px-4 py-3 text-sm font-semibold text-white">Referral tracking</div>
+                <div className="admin-scroll flex-1 px-2">
+                  <table className="w-full min-w-[760px] text-left text-sm">
+                    <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Referrer</th>
+                        <th className="px-3 py-2 font-medium">Joined member</th>
+                        <th className="px-3 py-2 font-medium">Code</th>
+                        <th className="px-3 py-2 font-medium">Source</th>
+                        <th className="px-3 py-2 font-medium">Status</th>
+                        <th className="px-3 py-2 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {attributionPage.rows.map((entry) => (
+                        <tr key={entry.id} className="border-t border-white/8">
+                          <td className="px-3 py-2.5">{memberLabel(entry.referrerId)}</td>
+                          <td className="px-3 py-2.5">{memberLabel(entry.referredMemberId)}</td>
+                          <td className="px-3 py-2.5">{entry.codeUsed}</td>
+                          <td className="px-3 py-2.5">{entry.source}</td>
+                          <td className="px-3 py-2.5">{entry.qualified ? "Qualified" : "Pending"}</td>
+                          <td className="px-3 py-2.5">
+                            <button
+                              type="button"
+                              className="rounded-full border border-white/10 px-2.5 py-1 text-xs"
+                              onClick={async () => {
+                                await fetch("/api/admin/attributions", {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({
+                                    id: entry.id,
+                                    qualified: !entry.qualified,
+                                  }),
+                                });
+                                await reloadAdminStore();
+                              }}
+                            >
+                              {entry.qualified ? "Unqualify" : "Qualify"}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar
+                  page={attributionPage.page}
+                  totalPages={attributionPage.totalPages}
+                  total={attributionPage.total}
+                  onPage={(page) => setPage("attributions", page)}
+                />
+              </section>
+              )}
+            </div>
+          )}
+
+          {tab === "payouts" && (
+            <section className="flex min-h-0 flex-1 flex-col rounded-3xl border border-white/8 bg-navy-800/35">
+              <div className="px-4 py-3 text-sm font-semibold text-white">
+                Payout requests · Admin approval required before payment
+              </div>
+              <div className="admin-scroll flex-1 px-2">
+                <table className="w-full min-w-[860px] text-left text-sm">
+                  <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Request</th>
+                      <th className="px-3 py-2 font-medium">Member</th>
+                      <th className="px-3 py-2 font-medium">Amount</th>
+                      <th className="px-3 py-2 font-medium">Bank</th>
+                      <th className="px-3 py-2 font-medium">Status</th>
+                      <th className="px-3 py-2 font-medium">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payoutPage.rows.map((payout) => (
+                      <tr key={payout.id} className="border-t border-white/8">
+                        <td className="px-3 py-2.5 text-white">{payout.id}</td>
+                        <td className="px-3 py-2.5">{memberLabel(payout.memberId)}</td>
+                        <td className="px-3 py-2.5">{formatINR(payout.amount)}</td>
+                        <td className="px-3 py-2.5">
+                          {payout.bankName} · {payout.ifsc}
+                        </td>
+                        <td className="px-3 py-2.5">{payout.status}</td>
+                        <td className="px-3 py-2.5">
+                          <ActionButtons
+                            onEdit={() => setPayoutEditor(payout)}
+                            onDelete={() =>
+                              setConfirmDelete({
+                                title: "Reject payout",
+                                detail: payout.id,
+                                onConfirm: async () => {
+                                  await fetch("/api/admin/payouts", {
+                                    method: "PATCH",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({
+                                      id: payout.id,
+                                      status: "rejected",
+                                    }),
+                                  });
+                                  await reloadAdminStore();
+                                },
+                              })
+                            }
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <PaginationBar
+                page={payoutPage.page}
+                totalPages={payoutPage.totalPages}
+                total={payoutPage.total}
+                onPage={(page) => setPage("payouts", page)}
+              />
+            </section>
+          )}
+
+          {tab === "leads" && (
+            <div className="grid min-h-0 flex-1 gap-4 lg:grid-rows-2">
+              <section className="flex min-h-[280px] flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
+                <div className="flex items-center justify-between px-4 py-3">
+                  <p className="text-sm font-semibold text-white">
+                    Lead pool · {formatINR(draft.referral.leadCost)} each
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-outline !px-3 !py-2 text-sm"
+                    onClick={() =>
+                      setLeadEditor({
+                        id: "",
+                        name: "",
+                        phone: "",
+                        email: "",
+                        packageInterest: "Umrah package",
+                        notes: "",
+                        status: "available",
+                        createdAt: new Date().toISOString(),
+                      })
+                    }
+                  >
+                    <Plus size={15} />
+                    Add lead
+                  </button>
+                </div>
+                <div className="admin-scroll flex-1 px-2">
+                  <table className="w-full min-w-[760px] text-left text-sm">
+                    <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Lead</th>
+                        <th className="px-3 py-2 font-medium">Phone</th>
+                        <th className="px-3 py-2 font-medium">Interest</th>
+                        <th className="px-3 py-2 font-medium">Status</th>
+                        <th className="px-3 py-2 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {leadPoolPage.rows.map((lead) => (
+                        <tr key={lead.id} className="border-t border-white/8">
+                          <td className="px-3 py-2.5 text-white">{lead.name}</td>
+                          <td className="px-3 py-2.5">{lead.phone}</td>
+                          <td className="px-3 py-2.5">{lead.packageInterest}</td>
+                          <td className="px-3 py-2.5">{lead.status}</td>
+                          <td className="px-3 py-2.5">
+                            <ActionButtons
+                              onEdit={() => setLeadEditor(lead)}
+                              onDelete={() =>
+                                setConfirmDelete({
+                                  title: "Delete lead",
+                                  detail: lead.name,
+                                  onConfirm: async () => {
+                                    const response = await fetch("/api/admin/leads", {
+                                      method: "DELETE",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ id: lead.id }),
+                                    });
+                                    const data = await response.json();
+                                    if (!response.ok) setError(data.error || "Could not delete lead");
+                                    await reloadAdminStore();
+                                  },
+                                })
+                              }
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar
+                  page={leadPoolPage.page}
+                  totalPages={leadPoolPage.totalPages}
+                  total={leadPoolPage.total}
+                  onPage={(page) => setPage("leadPool", page)}
+                />
+              </section>
+              <section className="flex min-h-[280px] flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
+                <div className="px-4 py-3 text-sm font-semibold text-white">Member lead requests</div>
+                <div className="admin-scroll flex-1 px-2">
+                  <table className="w-full min-w-[760px] text-left text-sm">
+                    <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Request</th>
+                        <th className="px-3 py-2 font-medium">Member</th>
+                        <th className="px-3 py-2 font-medium">Qty / cost</th>
+                        <th className="px-3 py-2 font-medium">Status</th>
+                        <th className="px-3 py-2 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {leadRequestPage.rows.map((request) => (
+                        <tr key={request.id} className="border-t border-white/8">
+                          <td className="px-3 py-2.5 text-white">{request.id}</td>
+                          <td className="px-3 py-2.5">{memberLabel(request.memberId)}</td>
+                          <td className="px-3 py-2.5">
+                            {request.quantity} · {formatINR(request.totalCost)}
+                          </td>
+                          <td className="px-3 py-2.5">{request.status}</td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex flex-wrap gap-2">
+                              {request.status === "submitted" && (
+                                <button
+                                  type="button"
+                                  className="rounded-full border border-white/10 px-2.5 py-1 text-xs"
+                                  onClick={async () => {
+                                    await fetch("/api/admin/lead-requests", {
+                                      method: "PATCH",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ id: request.id, action: "paid" }),
+                                    });
+                                    await reloadAdminStore();
+                                  }}
+                                >
+                                  Mark paid
+                                </button>
+                              )}
+                              {(request.status === "submitted" || request.status === "paid") && (
+                                <button
+                                  type="button"
+                                  className="rounded-full border border-white/10 px-2.5 py-1 text-xs"
+                                  onClick={async () => {
+                                    const response = await fetch("/api/admin/lead-requests", {
+                                      method: "PATCH",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ id: request.id, action: "fulfill" }),
+                                    });
+                                    const data = await response.json();
+                                    if (!response.ok) setError(data.error || "Could not share leads");
+                                    await reloadAdminStore();
+                                  }}
+                                >
+                                  Share leads
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar
+                  page={leadRequestPage.page}
+                  totalPages={leadRequestPage.totalPages}
+                  total={leadRequestPage.total}
+                  onPage={(page) => setPage("leadRequests", page)}
+                />
+              </section>
             </div>
           )}
 
@@ -1801,22 +2326,31 @@ export default function AdminPage() {
 
       {referralEditor && (
         <EditorModal title="Edit referral setting" onClose={() => setReferralEditor(null)}>
-          {referralEditor === "level1Cap" ? (
+          {referralEditor === "level1Cap" ||
+          referralEditor === "rewardAmount" ||
+          referralEditor === "leadCost" ? (
             <Field
-              label="Level 1 cap"
+              label={
+                referralEditor === "level1Cap"
+                  ? "Unlock after referrals"
+                  : referralEditor === "rewardAmount"
+                    ? "Reward amount"
+                    : "Cost per shared referral"
+              }
               type="number"
-              value={String(draft.referral.level1Cap)}
+              value={String(draft.referral[referralEditor])}
               onChange={(value) =>
                 setDraft({
                   ...draft,
-                  referral: { ...draft.referral, level1Cap: Number(value) },
+                  referral: { ...draft.referral, [referralEditor]: Number(value) },
                 })
               }
             />
           ) : referralEditor === "enabled" ||
             referralEditor === "sequentialUnlock" ||
             referralEditor === "rewardsEnabled" ||
-            referralEditor === "withdrawalsEnabled" ? (
+            referralEditor === "withdrawalsEnabled" ||
+            referralEditor === "leadRequestsEnabled" ? (
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -2031,6 +2565,253 @@ export default function AdminPage() {
                 },
               });
               setReferralEditorRow(null);
+            }}
+          />
+        </EditorModal>
+      )}
+
+      {authEditor && (
+        <EditorModal title="Edit mobile OTP setting" onClose={() => setAuthEditor(null)}>
+          {authEditor === "otpProvider" ? (
+            <label className="block text-sm">
+              <span className="text-muted">SMS provider</span>
+              <select
+                value={draft.auth.otpProvider}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    auth: {
+                      ...draft.auth,
+                      otpProvider: event.target.value as StoreConfig["auth"]["otpProvider"],
+                    },
+                  })
+                }
+                className="admin-input mt-1"
+              >
+                <option value="none">None</option>
+                <option value="msg91">MSG91</option>
+                <option value="twilio">Twilio</option>
+              </select>
+            </label>
+          ) : (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={draft.auth[authEditor]}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    auth: { ...draft.auth, [authEditor]: event.target.checked },
+                  })
+                }
+              />
+              {authEditor === "otpSignupEnabled"
+                ? "Require mobile OTP on signup"
+                : "Allow mobile OTP sign-in"}
+            </label>
+          )}
+          <p className="mt-3 text-xs text-muted">
+            Leave these off until the SMS package is purchased. Registration stays free
+            with name, age, gender, location and mobile number.
+          </p>
+          <ModalActions onCancel={() => setAuthEditor(null)} onSave={() => setAuthEditor(null)} />
+        </EditorModal>
+      )}
+
+      {memberEditor && (
+        <EditorModal title="Edit member" onClose={() => setMemberEditor(null)}>
+          <div className="space-y-3">
+            <Field
+              label="Full name"
+              value={memberEditor.name}
+              onChange={(value) => setMemberEditor({ ...memberEditor, name: value })}
+            />
+            <Field
+              label="Mobile number"
+              value={memberEditor.phone}
+              onChange={(value) => setMemberEditor({ ...memberEditor, phone: value })}
+            />
+            <Field
+              label="Age"
+              value={String(memberEditor.age || "")}
+              onChange={(value) =>
+                setMemberEditor({ ...memberEditor, age: Number(value) || 0 })
+              }
+            />
+            <label className="block text-sm">
+              <span className="text-muted">Gender</span>
+              <select
+                value={memberEditor.gender}
+                onChange={(event) =>
+                  setMemberEditor({
+                    ...memberEditor,
+                    gender: event.target.value as MemberGender,
+                  })
+                }
+                className="admin-input mt-1"
+              >
+                <option value="">Select</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <Field
+              label="Location"
+              value={memberEditor.location}
+              onChange={(value) => setMemberEditor({ ...memberEditor, location: value })}
+            />
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={memberEditor.partnerOptIn}
+                onChange={(event) =>
+                  setMemberEditor({ ...memberEditor, partnerOptIn: event.target.checked })
+                }
+              />
+              Partner opt-in
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={memberEditor.active}
+                onChange={(event) =>
+                  setMemberEditor({ ...memberEditor, active: event.target.checked })
+                }
+              />
+              Active
+            </label>
+          </div>
+          <ModalActions
+            onCancel={() => setMemberEditor(null)}
+            onSave={async () => {
+              await fetch("/api/admin/members", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id: memberEditor.id,
+                  name: memberEditor.name,
+                  phone: memberEditor.phone,
+                  age: memberEditor.age,
+                  gender: memberEditor.gender,
+                  location: memberEditor.location,
+                  partnerOptIn: memberEditor.partnerOptIn,
+                  active: memberEditor.active,
+                }),
+              });
+              setMemberEditor(null);
+              await reloadAdminStore();
+            }}
+          />
+        </EditorModal>
+      )}
+
+      {payoutEditor && (
+        <EditorModal title="Review payout" onClose={() => setPayoutEditor(null)}>
+          <div className="space-y-3">
+            <p className="text-sm text-muted">
+              {payoutEditor.id} · {memberLabel(payoutEditor.memberId)} ·{" "}
+              {formatINR(payoutEditor.amount)}
+            </p>
+            <Field
+              label="Account number"
+              value={payoutEditor.accountNumber}
+              onChange={(value) => setPayoutEditor({ ...payoutEditor, accountNumber: value })}
+            />
+            <Field
+              label="Admin remark"
+              value={payoutEditor.adminRemark || ""}
+              onChange={(value) => setPayoutEditor({ ...payoutEditor, adminRemark: value })}
+            />
+            <Field
+              label="Payment reference"
+              value={payoutEditor.paymentRef || ""}
+              onChange={(value) => setPayoutEditor({ ...payoutEditor, paymentRef: value })}
+            />
+            <label className="block text-sm">
+              <span className="text-muted">Status</span>
+              <select
+                value={payoutEditor.status}
+                onChange={(event) =>
+                  setPayoutEditor({
+                    ...payoutEditor,
+                    status: event.target.value as PayoutRequest["status"],
+                  })
+                }
+                className="admin-input mt-1"
+              >
+                {["submitted", "approved", "rejected", "paid"].map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <ModalActions
+            onCancel={() => setPayoutEditor(null)}
+            onSave={async () => {
+              await fetch("/api/admin/payouts", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  id: payoutEditor.id,
+                  status: payoutEditor.status,
+                  adminRemark: payoutEditor.adminRemark,
+                  paymentRef: payoutEditor.paymentRef,
+                }),
+              });
+              setPayoutEditor(null);
+              await reloadAdminStore();
+            }}
+          />
+        </EditorModal>
+      )}
+
+      {leadEditor && (
+        <EditorModal title={leadEditor.id ? "Edit lead" : "Add lead"} onClose={() => setLeadEditor(null)}>
+          <div className="space-y-3">
+            <Field
+              label="Name"
+              value={leadEditor.name}
+              onChange={(value) => setLeadEditor({ ...leadEditor, name: value })}
+            />
+            <Field
+              label="Phone"
+              value={leadEditor.phone}
+              onChange={(value) => setLeadEditor({ ...leadEditor, phone: value })}
+            />
+            <Field
+              label="Email"
+              value={leadEditor.email || ""}
+              onChange={(value) => setLeadEditor({ ...leadEditor, email: value })}
+            />
+            <Field
+              label="Package interest"
+              value={leadEditor.packageInterest}
+              onChange={(value) => setLeadEditor({ ...leadEditor, packageInterest: value })}
+            />
+            <Field
+              label="Notes"
+              value={leadEditor.notes || ""}
+              onChange={(value) => setLeadEditor({ ...leadEditor, notes: value })}
+            />
+          </div>
+          <ModalActions
+            onCancel={() => setLeadEditor(null)}
+            onSave={async () => {
+              const response = await fetch("/api/admin/leads", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(leadEditor),
+              });
+              const data = await response.json();
+              if (!response.ok) {
+                setError(data.error || "Could not save lead");
+                return;
+              }
+              setLeadEditor(null);
+              await reloadAdminStore();
             }}
           />
         </EditorModal>

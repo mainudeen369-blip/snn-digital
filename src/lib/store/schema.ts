@@ -40,6 +40,12 @@ export const PaymentConfigSchema = z.object({
   testMode: z.boolean().default(true),
 });
 
+export const AuthConfigSchema = z.object({
+  otpSignupEnabled: z.boolean().default(false),
+  otpLoginEnabled: z.boolean().default(false),
+  otpProvider: z.enum(["none", "msg91", "twilio"]).default("none"),
+});
+
 export const ShippingRuleSchema = z.object({
   id: z.string(),
   label: z.string(),
@@ -61,6 +67,9 @@ export const ReferralConfigSchema = z.object({
   sequentialUnlock: z.boolean().default(true),
   rewardsEnabled: z.boolean().default(false),
   withdrawalsEnabled: z.boolean().default(false),
+  rewardAmount: z.number().min(0).default(0),
+  leadCost: z.number().min(0).default(50),
+  leadRequestsEnabled: z.boolean().default(true),
   disclaimer: z
     .string()
     .default(
@@ -130,10 +139,12 @@ export const ContentSchema = z.object({
   registerTitle: z.string().default("Create account"),
   loginNote: z
     .string()
-    .default("Sign in with the email used at checkout to see your live orders."),
+    .default(
+      "Register free with your name, age, gender, location and mobile number. Mobile OTP verification and OTP sign-in will be added after the SMS package is connected.",
+    ),
   partnerEyebrow: z.string().default("Partner dashboard"),
-  partnerPreviewNote: z.string().default("Preview partner · values managed from Admin"),
-  partnerDisabled: z.string().default("Partner preview is currently hidden by Admin."),
+  partnerPreviewNote: z.string().default("Live referral tracking for your account"),
+  partnerDisabled: z.string().default("Partner dashboard is currently hidden by Admin."),
   footerExploreTitle: z.string().default("Explore"),
   footerNoteTitle: z.string().default("Note"),
   footerNote: z
@@ -190,27 +201,119 @@ export const OrderSchema = z.object({
   paymentRef: z.string().optional(),
 });
 
+export const MemberGenderSchema = z.enum(["male", "female", "other", ""]);
+
+export const MemberSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  phone: z.string().default(""),
+  age: z.number().int().min(0).max(120).default(0),
+  gender: MemberGenderSchema.default(""),
+  location: z.string().default(""),
+  phoneVerified: z.boolean().default(false),
+  udid: z.string().default(""),
+  passwordHash: z.string().default(""),
+  passwordSalt: z.string().default(""),
+  referralCode: z.string(),
+  referredByCode: z.string().optional(),
+  referredByMemberId: z.string().optional(),
+  partnerOptIn: z.boolean().default(true),
+  active: z.boolean().default(true),
+  createdAt: z.string(),
+});
+
+export const ReferralAttributionSchema = z.object({
+  id: z.string(),
+  referrerId: z.string(),
+  referredMemberId: z.string(),
+  codeUsed: z.string(),
+  source: z.enum(["code", "link", "lead"]).default("code"),
+  qualified: z.boolean().default(true),
+  createdAt: z.string(),
+});
+
+export const PayoutRequestSchema = z.object({
+  id: z.string(),
+  memberId: z.string(),
+  amount: z.number().min(0),
+  referralCount: z.number().int().min(0),
+  fullName: z.string(),
+  phone: z.string(),
+  bankName: z.string(),
+  accountNumber: z.string(),
+  ifsc: z.string(),
+  status: z.enum(["submitted", "approved", "rejected", "paid"]),
+  adminRemark: z.string().optional(),
+  paymentRef: z.string().optional(),
+  createdAt: z.string(),
+  reviewedAt: z.string().optional(),
+});
+
+export const LeadRecordSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  phone: z.string(),
+  email: z.string().optional(),
+  packageInterest: z.string().default("Umrah package"),
+  notes: z.string().optional(),
+  status: z.enum(["available", "assigned", "converted"]).default("available"),
+  assignedToMemberId: z.string().optional(),
+  createdAt: z.string(),
+});
+
+export const LeadRequestSchema = z.object({
+  id: z.string(),
+  memberId: z.string(),
+  quantity: z.number().int().min(1),
+  unitCost: z.number().min(0),
+  totalCost: z.number().min(0),
+  status: z.enum(["submitted", "paid", "fulfilled", "rejected"]),
+  assignedLeadIds: z.array(z.string()).default([]),
+  adminRemark: z.string().optional(),
+  createdAt: z.string(),
+  reviewedAt: z.string().optional(),
+});
+
 export const StoreConfigSchema = z.object({
   schemaVersion: z.literal(STORE_SCHEMA_VERSION),
   updatedAt: z.string(),
   brand: BrandSchema,
   payment: PaymentConfigSchema,
+  auth: AuthConfigSchema.default({
+    otpSignupEnabled: false,
+    otpLoginEnabled: false,
+    otpProvider: "none",
+  }),
   shipping: z.array(ShippingRuleSchema),
   products: z.array(ProductSchema),
   referral: ReferralConfigSchema,
   content: ContentSchema,
   partnerPreview: PartnerPreviewSchema,
   orders: z.array(OrderSchema).default([]),
+  members: z.array(MemberSchema).default([]),
+  attributions: z.array(ReferralAttributionSchema).default([]),
+  payoutRequests: z.array(PayoutRequestSchema).default([]),
+  leadPool: z.array(LeadRecordSchema).default([]),
+  leadRequests: z.array(LeadRequestSchema).default([]),
 });
 
 export type Product = z.infer<typeof ProductSchema>;
 export type Order = z.infer<typeof OrderSchema>;
 export type StoreConfig = z.infer<typeof StoreConfigSchema>;
 export type PaymentConfig = z.infer<typeof PaymentConfigSchema>;
+export type AuthConfig = z.infer<typeof AuthConfigSchema>;
+export type MemberGender = z.infer<typeof MemberGenderSchema>;
 export type ShippingRule = z.infer<typeof ShippingRuleSchema>;
 export type HomeStep = z.infer<typeof HomeStepSchema>;
 export type PartnerReferral = z.infer<typeof PartnerReferralSchema>;
 export type ContentConfig = z.infer<typeof ContentSchema>;
+export type Member = z.infer<typeof MemberSchema>;
+export type ReferralAttribution = z.infer<typeof ReferralAttributionSchema>;
+export type PayoutRequest = z.infer<typeof PayoutRequestSchema>;
+export type LeadRecord = z.infer<typeof LeadRecordSchema>;
+export type LeadRequest = z.infer<typeof LeadRequestSchema>;
+export type PublicMember = Omit<Member, "passwordHash" | "passwordSalt">;
 
 export function formatINR(n: number) {
   return new Intl.NumberFormat("en-IN", {

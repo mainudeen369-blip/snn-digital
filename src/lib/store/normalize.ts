@@ -17,6 +17,7 @@ export function normalizeStore(value: unknown): StoreConfig {
   const incoming = asRecord(value);
   const brand = { ...defaultStore.brand, ...asRecord(incoming.brand) };
   const payment = { ...defaultStore.payment, ...asRecord(incoming.payment) };
+  const auth = { ...defaultStore.auth, ...asRecord(incoming.auth) };
   const referralIncoming = asRecord(incoming.referral);
   const contentIncoming = asRecord(incoming.content);
   const partnerIncoming = asRecord(incoming.partnerPreview);
@@ -37,6 +38,7 @@ export function normalizeStore(value: unknown): StoreConfig {
         : new Date().toISOString(),
     brand,
     payment,
+    auth,
     shipping: asArray(incoming.shipping, defaultStore.shipping),
     products,
     referral: {
@@ -66,16 +68,61 @@ export function normalizeStore(value: unknown): StoreConfig {
       ),
     },
     orders: asArray(incoming.orders, []),
+    members: asArray(incoming.members, []).map((member) => ({
+      age: 0,
+      gender: "",
+      location: "",
+      phone: "",
+      phoneVerified: false,
+      udid: "",
+      ...asRecord(member),
+    })),
+    attributions: asArray(incoming.attributions, []),
+    payoutRequests: asArray(incoming.payoutRequests, []),
+    leadPool: asArray(incoming.leadPool, []),
+    leadRequests: asArray(incoming.leadRequests, []),
   };
 
   return StoreConfigSchema.parse(merged);
 }
 
-export function publicStoreView(config: StoreConfig): Omit<StoreConfig, "orders"> & {
-  orders: [];
-} {
+function stripMemberSecrets(config: StoreConfig): StoreConfig {
+  return {
+    ...config,
+    members: config.members.map((member) => ({
+      ...member,
+      passwordHash: "",
+      passwordSalt: "",
+    })),
+  };
+}
+
+export function publicStoreView(config: StoreConfig): StoreConfig {
   return {
     ...config,
     orders: [],
+    members: [],
+    attributions: [],
+    payoutRequests: [],
+    leadPool: [],
+    leadRequests: [],
+  };
+}
+
+export function adminStoreView(config: StoreConfig): StoreConfig {
+  return stripMemberSecrets(config);
+}
+
+export function preservePrivateCollections(
+  current: StoreConfig,
+  incoming: StoreConfig,
+): StoreConfig {
+  return {
+    ...incoming,
+    members: current.members,
+    attributions: current.attributions,
+    payoutRequests: current.payoutRequests,
+    leadPool: current.leadPool,
+    leadRequests: current.leadRequests,
   };
 }

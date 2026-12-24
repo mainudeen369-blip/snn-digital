@@ -149,6 +149,22 @@ export const products: Product[] = [
     warranty: "Freshness guarantee (demo)",
     accent: "#34D399",
   },
+  {
+    id: "sku-umrah",
+    slug: "umrah-package",
+    name: "Umrah Package",
+    category: "Umrah",
+    price: 89999,
+    mrp: 99999,
+    short: "Guided Umrah package enquiry with support for travel planning.",
+    description:
+      "A retail Umrah package listing used so customers can enquire, register with a referral code, and let Admin manage package details, price and availability.",
+    specs: ["Package enquiry", "Travel support", "Referral tracking", "Admin-managed pricing"],
+    delivery: "As confirmed after booking",
+    warranty: "As per package terms",
+    badge: "Umrah",
+    accent: "#C9A227",
+  },
 ];
 
 export const referralLevelsPublic = [
