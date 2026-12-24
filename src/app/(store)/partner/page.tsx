@@ -6,15 +6,8 @@ import { Bell, Copy, Link2, Lock, Wallet } from "lucide-react";
 import { FadeUp } from "@/components/Motion";
 import { useStore } from "@/context/StoreContext";
 import { payWithRazorpay } from "@/lib/razorpay-client";
+import { leadRequestStatusView } from "@/lib/lead-status";
 import { formatINR, peopleCount } from "@/lib/store/schema";
-
-const leadStatus: Record<string, { label: string; className: string }> = {
-  submitted: { label: "Waiting for Admin review", className: "bg-white/5 text-silver" },
-  approved: { label: "Approved · payment due", className: "bg-gold-500/15 text-gold-400" },
-  paid: { label: "Paid · contacts unlocked", className: "bg-emerald-500/15 text-emerald-400" },
-  fulfilled: { label: "Contacts shared", className: "bg-emerald-500/15 text-emerald-400" },
-  rejected: { label: "Rejected", className: "bg-red-500/15 text-red-300" },
-};
 
 type LevelStatus = "locked" | "in_progress" | "pending_verification" | "completed";
 
@@ -57,6 +50,7 @@ type Dashboard = {
     unitCost: number;
     totalCost: number;
     status: string;
+    assignedLeadIds: string[];
     adminRemark?: string;
     paymentRef?: string;
     createdAt: string;
@@ -378,7 +372,7 @@ export default function PartnerPage() {
                     })}
                   </span>
                 </p>
-                <p className="mt-1 text-muted">{note.body}</p>
+                <p className="mt-1 whitespace-pre-line text-muted">{note.body}</p>
               </div>
             ))}
           </div>
@@ -562,7 +556,7 @@ export default function PartnerPage() {
             <div className="mt-4 space-y-3 text-sm">
               {dashboard.leadRequests.length === 0 && <p className="text-muted">No referral requests yet.</p>}
               {dashboard.leadRequests.map((request) => {
-                const status = leadStatus[request.status] || leadStatus.submitted;
+                const status = leadRequestStatusView(request, "member");
                 return (
                   <div key={request.id} className="rounded-2xl border border-white/8 px-4 py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -570,8 +564,19 @@ export default function PartnerPage() {
                         {request.quantity} × {formatINR(request.unitCost)} ={" "}
                         {formatINR(request.totalCost)}
                       </p>
-                      <span className={`rounded-full px-2.5 py-1 text-xs ${status.className}`}>
-                        {status.label}
+                      <span className="group relative inline-flex cursor-help">
+                        <span
+                          title={status.tip}
+                          className={`rounded-full px-2.5 py-1 text-xs ${status.tone}`}
+                        >
+                          {status.label}
+                        </span>
+                        <span
+                          role="tooltip"
+                          className="pointer-events-none absolute right-0 top-[calc(100%+6px)] z-20 hidden w-64 rounded-xl border border-gold-500/30 bg-navy-950 px-3 py-2 text-left text-xs leading-5 text-silver shadow-[0_12px_40px_rgba(0,0,0,0.45)] group-hover:block"
+                        >
+                          {status.tip}
+                        </span>
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-muted">
@@ -602,7 +607,7 @@ export default function PartnerPage() {
               })}
             </div>
           </div>
-          <div className="rounded-[2rem] border border-white/8 bg-navy-800/35 p-6">
+          <div id="contacts" className="scroll-mt-28 rounded-[2rem] border border-white/8 bg-navy-800/35 p-6">
             <h2 className="font-display text-3xl text-silver">Your referral contacts</h2>
             <div className="mt-4 space-y-3 text-sm">
               {dashboard.assignedLeads.length === 0 && (

@@ -1,5 +1,6 @@
 import { hashPassword, toPublicMember, verifyPassword } from "@/lib/member-auth";
 import { isValidIndianMobile, normalizeIndianMobile, phonesMatch } from "@/lib/phone";
+import { contactSummary } from "@/lib/lead-status";
 import { markNotificationsRead, memberNotifications, notify } from "@/lib/notifications";
 import {
   createRazorpayPayment,
@@ -258,7 +259,9 @@ export async function partnerDashboard(memberId: string) {
   const openLeadRequest = leadRequests.some(
     (entry) => entry.status === "submitted" || entry.status === "approved",
   );
-  const notifications = memberNotifications(config, memberId);
+  const notifications = memberNotifications(config, memberId).map((note) =>
+    enrichUnlockNotification(config, memberId, note),
+  );
   const assignedLeads = config.leadPool
     .filter((lead) => lead.assignedToMemberId === memberId && unlockedLeadIds.has(lead.id))
     .map((lead) => ({
@@ -703,8 +706,14 @@ export async function adminReviewLeadRequest(
         audience: "member",
         memberId: request.memberId,
         title: "Referral contacts unlocked",
-        body: `Payment confirmed. Your ${count} are now visible on the Partner page.`,
-        link: "/partner",
+        body: unlockedContactBody(config, request, "Payment confirmed."),
+        link: "/partner#contacts",
+      });
+      notify(config, {
+        audience: "admin",
+        title: "Referral contacts unlocked",
+        body: `${memberName(config, request.memberId)} can now see ${count}.`,
+        link: "leads",
       });
       return;
     }
@@ -735,9 +744,9 @@ export async function adminReviewLeadRequest(
       memberId: request.memberId,
       title: legacyPaid ? "Referral contacts unlocked" : "Referral request approved",
       body: legacyPaid
-        ? `Your ${count} are now visible on the Partner page.`
+        ? unlockedContactBody(config, request, "Your contacts are now visible.")
         : `Your request for ${count} is approved. Pay ${formatINR(request.totalCost)} on the Partner page to view them.`,
-      link: "/partner",
+      link: legacyPaid ? "/partner#contacts" : "/partner",
     });
   });
 }
@@ -755,16 +764,48 @@ function completeLeadPayment(
   notify(config, {
     audience: "admin",
     title: "Referral payment received",
-    body: `${memberName(config, request.memberId)} paid ${formatINR(request.totalCost)} for ${count} (${payment.ref}).`,
+    body: `${memberName(config, request.memberId)} paid ${formatINR(request.totalCost)} for ${count} (${payment.ref}). ${contactSummary(config, request.assignedLeadIds).join("; ")}`,
     link: "leads",
   });
   notify(config, {
     audience: "member",
     memberId: request.memberId,
     title: "Payment received",
-    body: `Your ${count} are unlocked below.`,
-    link: "/partner",
+    body: unlockedContactBody(config, request, "Payment received."),
+    link: "/partner#contacts",
   });
+}
+
+function enrichUnlockNotification(
+  config: StoreConfig,
+  memberId: string,
+  note: ReturnType<typeof memberNotifications>[number],
+) {
+  const unlockNote =
+    note.title === "Payment received" || note.title === "Referral contacts unlocked";
+  if (!unlockNote || note.body.includes("These contacts are now unlocked")) return note;
+  const ids = config.leadRequests
+    .filter(
+      (request) =>
+        request.memberId === memberId &&
+        (request.status === "paid" || request.status === "fulfilled"),
+    )
+    .flatMap((request) => request.assignedLeadIds);
+  const lines = contactSummary(config, ids);
+  if (!lines.length) return note;
+  return {
+    ...note,
+    body: `${note.body}\n\nThese contacts are now unlocked on your Partner page:\n${lines.join("\n")}`,
+  };
+}
+
+function unlockedContactBody(config: StoreConfig, request: LeadRequest, leadIn: string) {
+  const lines = contactSummary(config, request.assignedLeadIds);
+  const count = `${request.quantity} referral contact${request.quantity === 1 ? "" : "s"}`;
+  if (!lines.length) {
+    return `${leadIn} Your ${count} are unlocked on the Partner page.`;
+  }
+  return `${leadIn} These contacts are now unlocked on your Partner page:\n${lines.join("\n")}`;
 }
 
 function findPayableRequest(config: StoreConfig, memberId: string, requestId: string) {

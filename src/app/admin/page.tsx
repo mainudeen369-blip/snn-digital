@@ -29,6 +29,14 @@ import {
 import { useStore } from "@/context/StoreContext";
 import { ProductImagesField } from "@/components/ProductImagesField";
 import { ProductPhoto } from "@/components/ProductPhoto";
+import {
+  contactCountLabel,
+  contactIsVisibleToMember,
+  contactsAreVisible,
+  leadPoolStatusView,
+  leadRequestStatusView,
+  requestNeedsContacts,
+} from "@/lib/lead-status";
 import { normalizeStore } from "@/lib/store/normalize";
 import { defaultStore } from "@/lib/store/seed";
 import {
@@ -158,14 +166,6 @@ const emptyProduct = (): Product => ({
   featured: false,
 });
 
-const leadStatusLabel: Record<LeadRequest["status"], string> = {
-  submitted: "Waiting for review",
-  approved: "Approved · awaiting member payment",
-  paid: "Paid · contacts unlocked",
-  fulfilled: "Contacts shared",
-  rejected: "Rejected",
-};
-
 /** Everyone who reached the referral target, with their latest reward record. */
 function rewardRows(config: StoreConfig) {
   return config.members
@@ -227,6 +227,26 @@ function PaginationBar({
         </button>
       </div>
     </div>
+  );
+}
+
+function HoverTip({
+  text,
+  children,
+}: {
+  text: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <span className="group relative inline-flex max-w-full cursor-help">
+      {children}
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute left-0 top-[calc(100%+6px)] z-50 hidden w-72 rounded-xl border border-gold-500/30 bg-navy-950 px-3 py-2 text-left text-xs leading-5 text-silver shadow-[0_12px_40px_rgba(0,0,0,0.45)] group-hover:block group-focus-within:block"
+      >
+        {text}
+      </span>
+    </span>
   );
 }
 
@@ -317,6 +337,9 @@ export default function AdminPage() {
   const [imageUploading, setImageUploading] = useState(false);
   const [rewardPanel, setRewardPanel] = useState<"eligible" | "requests">("eligible");
   const [notesOpen, setNotesOpen] = useState(false);
+  const [leadFocus, setLeadFocus] = useState<{ memberId: string; requestId?: string } | null>(
+    null,
+  );
   const editingRef = useRef(false);
   const reloadRef = useRef<() => void>(() => undefined);
   const [orderEditor, setOrderEditor] = useState<Order | null>(null);
@@ -377,9 +400,14 @@ export default function AdminPage() {
         return;
       }
       const { meta: _meta, ...config } = store as StoreConfig & { meta?: unknown };
-      const next = normalizeStore(config);
-      setDraft(next);
-      setSavedSnapshot(JSON.stringify(next));
+      try {
+        const next = normalizeStore(config);
+        setDraft(next);
+        setSavedSnapshot(JSON.stringify(next));
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : "Could not read store data");
+        setDraft(null);
+      }
     }
   }
 
@@ -399,7 +427,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     editingRef.current =
-      dirty || saving || Boolean(confirmDelete || orderEditor || productEditor);
+      dirty || saving || Boolean(confirmDelete || orderEditor || productEditor || leadFocus);
     reloadRef.current = () => {
       reloadAdminStore().catch(() => undefined);
     };
@@ -422,9 +450,7 @@ export default function AdminPage() {
         payouts.filter((item) => item.status === "submitted").length,
       pay: payouts.filter((item) => item.status === "approved").length,
       leads: (draft?.leadRequests ?? []).filter(
-        (item) =>
-          item.status === "submitted" ||
-          (item.status === "paid" && item.assignedLeadIds.length === 0),
+        (item) => item.status === "submitted" || requestNeedsContacts(item),
       ).length,
     };
   }, [draft, eligible]);
@@ -1921,6 +1947,14 @@ export default function AdminPage() {
                                 </button>
                                 <button
                                   type="button"
+                                  title="See the referral contacts given to this member"
+                                  className="rounded-full border border-white/10 px-2.5 py-1 text-xs"
+                                  onClick={() => setLeadFocus({ memberId: member.id })}
+                                >
+                                  Contacts
+                                </button>
+                                <button
+                                  type="button"
                                   className="rounded-full border border-white/10 px-2.5 py-1 text-xs"
                                   onClick={async () => {
                                     await fetch("/api/admin/members", {
@@ -2260,17 +2294,48 @@ export default function AdminPage() {
                         <th className="px-3 py-2 font-medium">Lead</th>
                         <th className="px-3 py-2 font-medium">Phone</th>
                         <th className="px-3 py-2 font-medium">Interest</th>
-                        <th className="px-3 py-2 font-medium">Status</th>
+                        <th className="px-3 py-2 font-medium">Given to</th>
                         <th className="px-3 py-2 font-medium">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {leadPoolPage.rows.map((lead) => (
+                      {leadPoolPage.rows.map((lead) => {
+                        const owner = lead.assignedToMemberId
+                          ? draft.members.find((member) => member.id === lead.assignedToMemberId)
+                          : undefined;
+                        const visibleToMember = Boolean(
+                          owner &&
+                            contactIsVisibleToMember(
+                              draft.leadRequests.filter((request) => request.memberId === owner.id),
+                              lead.id,
+                            ),
+                        );
+                        const poolStatus = leadPoolStatusView(lead, owner?.name, visibleToMember);
+                        return (
                         <tr key={lead.id} className="border-t border-white/8">
                           <td className="px-3 py-2.5 text-white">{lead.name}</td>
                           <td className="px-3 py-2.5">{lead.phone}</td>
                           <td className="px-3 py-2.5">{lead.packageInterest}</td>
-                          <td className="px-3 py-2.5">{lead.status}</td>
+                          <td className="px-3 py-2.5">
+                            {owner ? (
+                              <HoverTip text={poolStatus.tip}>
+                                <button
+                                  type="button"
+                                  title={poolStatus.tip}
+                                  className="text-left text-gold-400 underline decoration-gold-500/40"
+                                  onClick={() => setLeadFocus({ memberId: owner.id })}
+                                >
+                                  {poolStatus.label}
+                                </button>
+                              </HoverTip>
+                            ) : (
+                              <HoverTip text={poolStatus.tip}>
+                                <span title={poolStatus.tip} className="cursor-help">
+                                  {poolStatus.label}
+                                </span>
+                              </HoverTip>
+                            )}
+                          </td>
                           <td className="px-3 py-2.5">
                             <ActionButtons
                               onEdit={() => setLeadEditor(lead)}
@@ -2293,7 +2358,8 @@ export default function AdminPage() {
                             />
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -2308,18 +2374,20 @@ export default function AdminPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                   <p className="text-sm font-semibold text-white">Member referral requests</p>
                   <p className="text-xs text-muted">
-                    Approve → member gets a notification and pays → contacts unlock. Pool:{" "}
-                    {availableLeads} available.
+                    1. Approve and reserve contacts. 2. Member pays. 3. Member can see the contacts.
+                    Click a member to see exactly which contacts they received. Pool: {availableLeads}{" "}
+                    available. Hover a status for the full meaning.
                   </p>
                 </div>
                 <div className="admin-scroll flex-1 px-2">
-                  <table className="w-full min-w-[760px] text-left text-sm">
+                  <table className="w-full min-w-[920px] text-left text-sm">
                     <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
                       <tr>
                         <th className="px-3 py-2 font-medium">Request</th>
                         <th className="px-3 py-2 font-medium">Member</th>
                         <th className="px-3 py-2 font-medium">Qty / cost</th>
                         <th className="px-3 py-2 font-medium">Status</th>
+                        <th className="px-3 py-2 font-medium">Contacts</th>
                         <th className="px-3 py-2 font-medium">Actions</th>
                       </tr>
                     </thead>
@@ -2327,12 +2395,37 @@ export default function AdminPage() {
                       {leadRequestPage.rows.map((request) => (
                         <tr key={request.id} className="border-t border-white/8">
                           <td className="px-3 py-2.5 text-white">{request.id}</td>
-                          <td className="px-3 py-2.5">{memberLabel(request.memberId)}</td>
+                          <td className="px-3 py-2.5">
+                            <HoverTip text="Click to see this member and the contacts shared with them.">
+                              <button
+                                type="button"
+                                title="Click to see this member and the contacts shared with them"
+                                className="text-left text-gold-400 underline decoration-gold-500/40"
+                                onClick={() =>
+                                  setLeadFocus({ memberId: request.memberId, requestId: request.id })
+                                }
+                              >
+                                {memberLabel(request.memberId)}
+                              </button>
+                            </HoverTip>
+                          </td>
                           <td className="px-3 py-2.5">
                             {request.quantity} · {formatINR(request.totalCost)}
                           </td>
                           <td className="px-3 py-2.5">
-                            <p className="text-white">{leadStatusLabel[request.status]}</p>
+                            {(() => {
+                              const view = leadRequestStatusView(request);
+                              return (
+                                <HoverTip text={view.tip}>
+                                  <span
+                                    title={view.tip}
+                                    className={`inline-flex cursor-help rounded-full px-2.5 py-1 text-xs ${view.tone}`}
+                                  >
+                                    {view.label}
+                                  </span>
+                                </HoverTip>
+                              );
+                            })()}
                             {request.paymentRef && (
                               <p className="text-xs text-muted">
                                 {request.paymentProvider} · {request.paymentRef}
@@ -2343,9 +2436,26 @@ export default function AdminPage() {
                             )}
                           </td>
                           <td className="px-3 py-2.5">
+                            <button
+                              type="button"
+                              title={
+                                request.assignedLeadIds.length
+                                  ? "See the contacts attached to this request"
+                                  : "No contacts are attached to this request yet"
+                              }
+                              className="text-xs text-silver underline"
+                              onClick={() =>
+                                setLeadFocus({ memberId: request.memberId, requestId: request.id })
+                              }
+                            >
+                              {request.assignedLeadIds.length
+                                ? contactCountLabel(request.assignedLeadIds.length)
+                                : "None yet"}
+                            </button>
+                          </td>
+                          <td className="px-3 py-2.5">
                             <div className="flex flex-wrap gap-2">
-                              {(request.status === "submitted" ||
-                                (request.status === "paid" && request.assignedLeadIds.length === 0)) && (
+                              {(request.status === "submitted" || requestNeedsContacts(request)) && (
                                 <button
                                   type="button"
                                   disabled={availableLeads < request.quantity}
@@ -2362,7 +2472,7 @@ export default function AdminPage() {
                                     })
                                   }
                                 >
-                                  {request.status === "paid" ? "Share contacts" : "Approve"}
+                                  {requestNeedsContacts(request) ? "Share contacts now" : "Approve"}
                                 </button>
                               )}
                               {request.status === "approved" && (
@@ -3300,6 +3410,96 @@ export default function AdminPage() {
               await reloadAdminStore();
             }}
           />
+        </EditorModal>
+      )}
+
+      {leadFocus && draft && (
+        <EditorModal
+          title="Contacts shared with this member"
+          onClose={() => setLeadFocus(null)}
+        >
+          {(() => {
+            const member = draft.members.find((entry) => entry.id === leadFocus.memberId);
+            const requests = draft.leadRequests.filter(
+              (entry) => entry.memberId === leadFocus.memberId,
+            );
+            const shown = leadFocus.requestId
+              ? requests.filter((entry) => entry.id === leadFocus.requestId)
+              : requests;
+            return (
+              <div className="space-y-4 text-sm">
+                <div>
+                  <p className="text-white">{member ? `${member.name} · ${member.referralCode}` : leadFocus.memberId}</p>
+                  <p className="text-muted">{member?.phone || "No mobile"} · {member?.email}</p>
+                </div>
+                {shown.length === 0 && (
+                  <p className="text-muted">This member has not requested referral contacts.</p>
+                )}
+                {shown.map((request) => {
+                  const view = leadRequestStatusView(request);
+                  const contacts = request.assignedLeadIds
+                    .map((id) => draft.leadPool.find((lead) => lead.id === id))
+                    .filter((lead): lead is LeadRecord => Boolean(lead));
+                  const visible = contactsAreVisible(request);
+                  return (
+                    <div key={request.id} className="rounded-2xl border border-white/8 p-3">
+                      <p className="text-white">{request.id}</p>
+                      <HoverTip text={view.tip}>
+                        <span
+                          title={view.tip}
+                          className={`inline-flex cursor-help rounded-full px-2.5 py-1 text-xs ${view.tone}`}
+                        >
+                          {view.label}
+                        </span>
+                      </HoverTip>
+                      <p className="mt-2 text-xs text-muted">
+                        {contactCountLabel(request.quantity)} · {formatINR(request.totalCost)}
+                        {request.paidAt
+                          ? ` · paid ${new Date(request.paidAt).toLocaleString("en-IN")}`
+                          : ""}
+                      </p>
+                      {request.paymentRef && (
+                        <p className="text-xs text-muted">
+                          Payment: {request.paymentProvider} · {request.paymentRef}
+                        </p>
+                      )}
+                      <p className="mt-2 text-xs text-muted">
+                        {visible
+                          ? "The member can see these contacts on the Partner page."
+                          : request.status === "approved"
+                            ? "These contacts are reserved. The member cannot see them until payment."
+                            : "No contacts are attached yet."}
+                      </p>
+                      <div className="mt-2 space-y-2">
+                        {contacts.length === 0 && (
+                          <p className="text-muted">No contact details on this request.</p>
+                        )}
+                        {contacts.map((lead) => (
+                          <div key={lead.id} className="rounded-xl bg-navy-950/50 px-3 py-2">
+                            <p className="text-white">{lead.name}</p>
+                            <p className="text-muted">
+                              {lead.phone}
+                              {lead.email ? ` · ${lead.email}` : ""} · {lead.packageInterest}
+                            </p>
+                            {lead.notes && <p className="text-xs text-silver/80">{lead.notes}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+                {leadFocus.requestId && requests.length > 1 && (
+                  <button
+                    type="button"
+                    className="text-xs text-gold-400 underline"
+                    onClick={() => setLeadFocus({ memberId: leadFocus.memberId })}
+                  >
+                    Show all requests for this member
+                  </button>
+                )}
+              </div>
+            );
+          })()}
         </EditorModal>
       )}
 

@@ -167,7 +167,8 @@ export const catalogEntries: CatalogEntry[] = [
       "If a partner cannot find people to refer, they can ask you for contacts. Contacts stay hidden until you approve and the partner pays.",
     see: [
       "Partner: Request referrals, request status, Pay button after approval, then names and phone numbers.",
-      "You: lead pool, request list, Approve / Mark paid / Reject, and a bell notice.",
+      "You: lead pool with who each contact was given to, request status, and a Contacts count.",
+      "Click a member name to see the exact contacts shared with that member.",
     ],
     steps: [
       "You add contacts in Admin → Leads → Add lead. Status should be available.",
@@ -353,7 +354,7 @@ export const catalogEntries: CatalogEntry[] = [
     summary:
       "The partner’s home. They copy their link, watch referral progress, read notifications, request contacts, pay, and ask for a reward.",
     see: [
-      "Notifications, with a Mark all as read button.",
+      "Notifications, with a Mark all as read button. After payment, the notice lists the unlocked contacts.",
       "Referral link and Copy.",
       "Reward payout: Disabled, Locked, or Unlocked.",
       "Need referrals? Request referrals.",
@@ -672,13 +673,16 @@ export const catalogEntries: CatalogEntry[] = [
     who: "You",
     summary: "The contact pool, and the requests partners send for those contacts.",
     see: [
-      "Lead pool with Add lead. Status available or assigned.",
-      "Member referral requests: Waiting for review, Approved · awaiting member payment, Paid · contacts unlocked, Rejected.",
+      "Lead pool with Add lead. Given to shows Available, Reserved for a member, or Visible to a member.",
+      "Statuses: Waiting for review, Approved · waiting for payment, Paid · member can see contacts, Rejected.",
+      "Paid · member can see contacts is the finished state. Older Contacts shared or Paid · contacts unlocked records mean the same thing.",
+      "Hover a status or a member name to read the full meaning.",
       "Approve, Mark paid, Reject.",
     ],
     steps: [
       "Add contacts with name and phone. Keep enough available contacts in the pool.",
       "When a request arrives, click Approve if you can fulfil it.",
+      "Click the member name or the Contacts count to see which contacts were shared.",
       "Wait for the partner to pay, or click Mark paid if they paid you offline.",
       "Reject with a note if you cannot fulfil it.",
     ],

@@ -81,7 +81,11 @@ export function normalizeStore(value: unknown): StoreConfig {
     attributions: asArray(incoming.attributions, []),
     payoutRequests: asArray(incoming.payoutRequests, []),
     leadPool: asArray(incoming.leadPool, []),
-    leadRequests: asArray(incoming.leadRequests, []),
+    leadRequests: asArray<Record<string, unknown>>(incoming.leadRequests, []).map((request) => ({
+      ...request,
+      // Older records used "fulfilled" for the same finished state as "paid".
+      status: request.status === "fulfilled" ? "paid" : request.status,
+    })),
     notifications: asArray(incoming.notifications, []),
   };
 
