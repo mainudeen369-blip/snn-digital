@@ -27,6 +27,7 @@ export function normalizeStore(value: unknown): StoreConfig {
     active: true,
     featured: false,
     specs: [],
+    images: [],
     ...asRecord(product),
   }));
 

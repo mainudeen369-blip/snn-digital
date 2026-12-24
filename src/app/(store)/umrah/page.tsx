@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { FadeUp } from "@/components/Motion";
+import { ProductPhoto } from "@/components/ProductPhoto";
 import { useStore } from "@/context/StoreContext";
 import { formatINR } from "@/lib/store/schema";
 
@@ -47,6 +48,11 @@ export default function UmrahPage() {
               href={`/shop/${product.slug}`}
               className="rounded-[2rem] border border-white/8 bg-navy-800/40 p-6"
             >
+              {product.images?.[0] && (
+                <div className="relative mb-4 aspect-[4/3] overflow-hidden rounded-2xl bg-navy-950">
+                  <ProductPhoto src={product.images[0]} alt={product.name} />
+                </div>
+              )}
               <p className="text-xs uppercase tracking-[0.16em] text-gold-400">{product.category}</p>
               <h2 className="mt-2 font-display text-3xl text-white">{product.name}</h2>
               <p className="mt-2 text-sm text-muted">{product.short}</p>

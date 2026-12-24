@@ -5,6 +5,7 @@ import { Minus, Plus, Trash2 } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { useStore } from "@/context/StoreContext";
 import { FadeUp } from "@/components/Motion";
+import { ProductPhoto } from "@/components/ProductPhoto";
 import { formatINR } from "@/lib/store/schema";
 
 export default function CartPage() {
@@ -34,9 +35,16 @@ export default function CartPage() {
                   key={item.product.id}
                   className="flex flex-col gap-4 rounded-2xl border border-white/8 bg-navy-800/40 p-4 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <div>
-                    <p className="font-medium text-white">{item.product.name}</p>
-                    <p className="text-sm text-muted">{formatINR(item.product.price)}</p>
+                  <div className="flex items-center gap-4">
+                    {item.product.images?.[0] && (
+                      <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-navy-950">
+                        <ProductPhoto src={item.product.images[0]} alt="" />
+                      </div>
+                    )}
+                    <div>
+                      <p className="font-medium text-white">{item.product.name}</p>
+                      <p className="text-sm text-muted">{formatINR(item.product.price)}</p>
+                    </div>
                   </div>
                   <div className="flex items-center gap-3">
                     <button

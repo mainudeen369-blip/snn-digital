@@ -24,6 +24,8 @@ import {
   X,
 } from "lucide-react";
 import { useStore } from "@/context/StoreContext";
+import { ProductImagesField } from "@/components/ProductImagesField";
+import { ProductPhoto } from "@/components/ProductPhoto";
 import { normalizeStore } from "@/lib/store/normalize";
 import { defaultStore } from "@/lib/store/seed";
 import {
@@ -146,6 +148,7 @@ const emptyProduct = (): Product => ({
   delivery: "3–5 business days",
   warranty: "As per seller policy",
   accent: "#C9A227",
+  images: [],
   stock: 50,
   active: true,
   featured: false,
@@ -284,6 +287,7 @@ export default function AdminPage() {
   const [leadEditor, setLeadEditor] = useState<LeadRecord | null>(null);
   const [payoutEditor, setPayoutEditor] = useState<PayoutRequest | null>(null);
   const [productEditor, setProductEditor] = useState<Product | null>(null);
+  const [imageUploading, setImageUploading] = useState(false);
   const [orderEditor, setOrderEditor] = useState<Order | null>(null);
   const [shippingEditor, setShippingEditor] = useState<ShippingRule | null>(null);
   const [levelEditor, setLevelEditor] = useState<ReferralLevel | null>(null);
@@ -916,7 +920,7 @@ export default function AdminPage() {
                       setPage("products", 1);
                     }}
                     placeholder="Search products"
-                    className="admin-input !py-2 pl-9"
+                    className="admin-input !py-2 !pl-9"
                   />
                 </label>
                 <button
@@ -944,7 +948,14 @@ export default function AdminPage() {
                   <tbody>
                     {productPage.rows.map((product) => (
                       <tr key={product.id} className="border-t border-white/8">
-                        <td className="px-3 py-2.5 text-white">{product.name}</td>
+                        <td className="px-3 py-2.5 text-white">
+                          <div className="flex items-center gap-3">
+                            <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-navy-950">
+                              {product.images[0] && <ProductPhoto src={product.images[0]} alt="" />}
+                            </span>
+                            {product.name}
+                          </div>
+                        </td>
                         <td className="px-3 py-2.5">{product.category}</td>
                         <td className="px-3 py-2.5">{formatINR(product.price)}</td>
                         <td className="px-3 py-2.5">{product.stock}</td>
@@ -994,7 +1005,7 @@ export default function AdminPage() {
                       setPage("orders", 1);
                     }}
                     placeholder="Search orders, customer or status"
-                    className="admin-input !py-2 pl-9"
+                    className="admin-input !py-2 !pl-9"
                   />
                 </label>
                 <button
@@ -2102,6 +2113,20 @@ export default function AdminPage() {
 
       {productEditor && (
         <EditorModal title={draft.products.some((item) => item.id === productEditor.id) ? "Edit product" : "Add product"} onClose={() => setProductEditor(null)}>
+          <ProductImagesField
+            key={productEditor.id}
+            images={productEditor.images}
+            busy={imageUploading}
+            onBusyChange={setImageUploading}
+            onChange={(update) =>
+              // An upload can finish after the editor was closed or switched.
+              setProductEditor((current) =>
+                current?.id === productEditor.id
+                  ? { ...current, images: update(current.images) }
+                  : current,
+              )
+            }
+          />
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Name" value={productEditor.name} onChange={(value) => setProductEditor({ ...productEditor, name: value, slug: slugify(value) || productEditor.slug })} />
             <Field label="Category" value={productEditor.category} onChange={(value) => setProductEditor({ ...productEditor, category: value })} />
@@ -2156,6 +2181,7 @@ export default function AdminPage() {
             Featured on homepage
           </label>
           <ModalActions
+            busy={imageUploading}
             onCancel={() => setProductEditor(null)}
             onSave={() => {
               const exists = draft.products.some((item) => item.id === productEditor.id);
@@ -2889,13 +2915,21 @@ function EditorModal({
   );
 }
 
-function ModalActions({ onCancel, onSave }: { onCancel: () => void; onSave: () => void }) {
+function ModalActions({
+  onCancel,
+  onSave,
+  busy = false,
+}: {
+  onCancel: () => void;
+  onSave: () => void;
+  busy?: boolean;
+}) {
   return (
     <div className="mt-5 flex justify-end gap-2">
       <button type="button" className="btn-outline !px-4 !py-2 text-sm" onClick={onCancel}>
         Cancel
       </button>
-      <button type="button" className="btn-gold !px-4 !py-2 text-sm" onClick={onSave}>
+      <button type="button" className="btn-gold !px-4 !py-2 text-sm disabled:opacity-50" disabled={busy} onClick={onSave}>
         Apply
       </button>
     </div>

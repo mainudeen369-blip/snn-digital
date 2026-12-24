@@ -97,7 +97,7 @@ function sslConfig(connectionString: string) {
 }
 
 class PostgresStore {
-  private pool: Pool;
+  readonly pool: Pool;
   private ready: Promise<void>;
 
   constructor(connectionString: string) {
@@ -171,6 +171,12 @@ function getStore() {
   }
   if (!fileStore) fileStore = new FileStore();
   return fileStore;
+}
+
+/** Shared connection pool, or null when running on the local file store. */
+export function getDatabasePool() {
+  const store = getStore();
+  return store instanceof PostgresStore ? store.pool : null;
 }
 
 export async function getStoreConfig() {

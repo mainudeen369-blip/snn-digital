@@ -37,6 +37,7 @@ export const defaultStore: StoreConfig = {
   ],
   products: demoProducts.map((product, index) => ({
     ...product,
+    images: [],
     stock: 100,
     active: true,
     featured: index < 3,

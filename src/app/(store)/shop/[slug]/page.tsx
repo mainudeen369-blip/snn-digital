@@ -2,17 +2,36 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useState } from "react";
 import { ArrowLeft, ShieldCheck, Truck } from "lucide-react";
 import { useCart } from "@/context/CartContext";
 import { useStore } from "@/context/StoreContext";
 import { FadeUp } from "@/components/Motion";
-import { formatINR } from "@/lib/store/schema";
+import { ProductPhoto } from "@/components/ProductPhoto";
+import { formatINR, type Product } from "@/lib/store/schema";
+
+function ProductHeading({ product }: { product: Product }) {
+  return (
+    <div>
+      {product.badge && (
+        <span className="rounded-full bg-gold-500/20 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-gold-400">
+          {product.badge}
+        </span>
+      )}
+      <p className="mt-4 text-xs uppercase tracking-[0.18em] text-muted">{product.category}</p>
+      <h1 className="mt-2 font-display text-5xl text-white">{product.name}</h1>
+    </div>
+  );
+}
 
 export default function ProductDetailPage() {
   const params = useParams<{ slug: string }>();
   const { activeProducts } = useStore();
   const product = activeProducts.find((entry) => entry.slug === params.slug);
   const { add } = useCart();
+  const [selected, setSelected] = useState(0);
+  const images = product?.images ?? [];
+  const activeImage = images[selected] ?? images[0];
 
   if (!product) {
     return (
@@ -37,31 +56,48 @@ export default function ProductDetailPage() {
 
         <div className="mt-8 grid gap-8 lg:grid-cols-2">
           <FadeUp>
-            <div
-              className="relative flex min-h-[360px] items-end overflow-hidden rounded-[2rem] gold-border p-8"
-              style={{
-                background: `radial-gradient(circle at 70% 20%, ${product.accent}66, transparent 40%), linear-gradient(160deg, #1a2f52, #050a16)`,
-              }}
-            >
-              <div className="absolute right-8 top-8 font-display text-8xl opacity-20 text-white">
-                ₹
-              </div>
-              <div>
-                {product.badge && (
-                  <span className="rounded-full bg-gold-500/20 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-gold-400">
-                    {product.badge}
-                  </span>
+            {activeImage ? (
+              <div className="space-y-3">
+                <div className="relative aspect-square overflow-hidden rounded-[2rem] gold-border bg-navy-950">
+                  <ProductPhoto src={activeImage} alt={product.name} />
+                </div>
+                {images.length > 1 && (
+                  <div className="flex flex-wrap gap-3">
+                    {images.map((src, index) => (
+                      <button
+                        key={src}
+                        type="button"
+                        onClick={() => setSelected(index)}
+                        aria-label={`Show photo ${index + 1}`}
+                        aria-pressed={src === activeImage}
+                        className={`relative h-20 w-20 overflow-hidden rounded-2xl border bg-navy-950 ${
+                          src === activeImage ? "border-gold-500" : "border-white/10"
+                        }`}
+                      >
+                        <ProductPhoto src={src} alt="" />
+                      </button>
+                    ))}
+                  </div>
                 )}
-                <p className="mt-4 text-xs uppercase tracking-[0.18em] text-muted">
-                  {product.category}
-                </p>
-                <h1 className="mt-2 font-display text-5xl text-white">{product.name}</h1>
               </div>
-            </div>
+            ) : (
+              <div
+                className="relative flex min-h-[360px] items-end overflow-hidden rounded-[2rem] gold-border p-8"
+                style={{
+                  background: `radial-gradient(circle at 70% 20%, ${product.accent}66, transparent 40%), linear-gradient(160deg, #1a2f52, #050a16)`,
+                }}
+              >
+                <div className="absolute right-8 top-8 font-display text-8xl opacity-20 text-white">
+                  ₹
+                </div>
+                <ProductHeading product={product} />
+              </div>
+            )}
           </FadeUp>
 
           <FadeUp delay={0.1}>
             <div className="space-y-6">
+              {activeImage && <ProductHeading product={product} />}
               <div>
                 <div className="flex items-end gap-3">
                   <p className="text-3xl font-semibold text-white">

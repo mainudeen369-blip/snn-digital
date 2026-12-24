@@ -16,6 +16,7 @@ export const ProductSchema = z.object({
   warranty: z.string().default("As per seller policy"),
   badge: z.string().optional(),
   accent: z.string().default("#C9A227"),
+  images: z.array(z.string()).max(5).default([]),
   stock: z.number().int().min(0).default(100),
   active: z.boolean().default(true),
   featured: z.boolean().default(false),
