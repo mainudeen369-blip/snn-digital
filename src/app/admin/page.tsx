@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Boxes,
   CreditCard,
@@ -13,6 +13,7 @@ import {
   Menu,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Settings2,
   ShoppingBag,
@@ -50,9 +51,9 @@ const tabs = [
   { id: "website", label: "Website", icon: FileText },
   { id: "payments", label: "Payments", icon: CreditCard },
   { id: "shipping", label: "Shipping", icon: Truck },
-  { id: "referral", label: "Referral", icon: Users },
-  { id: "members", label: "Members", icon: UserRound },
-  { id: "payouts", label: "Payouts", icon: Wallet },
+  { id: "referral", label: "Referral settings", icon: Users },
+  { id: "members", label: "Members & referrals", icon: UserRound },
+  { id: "payouts", label: "Rewards & payouts", icon: Wallet },
   { id: "leads", label: "Leads", icon: Boxes },
   { id: "partner", label: "Partner", icon: UserRound },
 ] as const;
@@ -153,6 +154,20 @@ const emptyProduct = (): Product => ({
   active: true,
   featured: false,
 });
+
+/** Everyone who reached the referral target, with their latest reward record. */
+function rewardRows(config: StoreConfig) {
+  return config.members
+    .map((member) => {
+      const count = config.attributions.filter(
+        (entry) => entry.referrerId === member.id && entry.qualified,
+      ).length;
+      const own = config.payoutRequests.filter((entry) => entry.memberId === member.id);
+      const payout = own.find((entry) => entry.status !== "rejected") || own[0];
+      return { member, count, payout };
+    })
+    .filter((row) => row.count >= config.referral.level1Cap);
+}
 
 function paginate<T>(items: T[], page: number) {
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
@@ -276,6 +291,7 @@ export default function AdminPage() {
     members: 1,
     attributions: 1,
     payouts: 1,
+    eligible: 1,
     leadPool: 1,
     leadRequests: 1,
   });
@@ -288,6 +304,9 @@ export default function AdminPage() {
   const [payoutEditor, setPayoutEditor] = useState<PayoutRequest | null>(null);
   const [productEditor, setProductEditor] = useState<Product | null>(null);
   const [imageUploading, setImageUploading] = useState(false);
+  const [rewardPanel, setRewardPanel] = useState<"eligible" | "requests">("eligible");
+  const editingRef = useRef(false);
+  const reloadRef = useRef<() => void>(() => undefined);
   const [orderEditor, setOrderEditor] = useState<Order | null>(null);
   const [shippingEditor, setShippingEditor] = useState<ShippingRule | null>(null);
   const [levelEditor, setLevelEditor] = useState<ReferralLevel | null>(null);
@@ -325,6 +344,7 @@ export default function AdminPage() {
   const [confirmDelete, setConfirmDelete] = useState<{
     title: string;
     detail: string;
+    confirmLabel?: string;
     onConfirm: () => void;
   } | null>(null);
 
@@ -358,27 +378,77 @@ export default function AdminPage() {
 
   const dirty = Boolean(draft && JSON.stringify(draft) !== savedSnapshot);
 
-  const stats = useMemo(() => {
-    if (!draft) return [];
-    const paid = draft.orders.filter((order) => order.status !== "cancelled");
-    return [
-      { label: "Products", value: String(draft.products.length) },
-      {
-        label: "Active products",
-        value: String(draft.products.filter((product) => product.active).length),
-      },
-      { label: "Orders", value: String(draft.orders.length) },
-      {
-        label: "Sales",
-        value: formatINR(paid.reduce((sum, order) => sum + order.total, 0)),
-      },
-      { label: "Members", value: String(draft.members.length) },
-      {
-        label: "Pending payouts",
-        value: String(draft.payoutRequests.filter((item) => item.status === "submitted").length),
-      },
-    ];
-  }, [draft]);
+  useEffect(() => {
+    editingRef.current =
+      dirty || saving || Boolean(confirmDelete || orderEditor || productEditor);
+    reloadRef.current = () => {
+      reloadAdminStore().catch(() => undefined);
+    };
+  });
+
+  // New signups, referrals and orders show up without reloading the page.
+  useEffect(() => {
+    if (!authed) return;
+    const timer = setInterval(() => reloadRef.current(), 30000);
+    return () => clearInterval(timer);
+  }, [authed]);
+
+  const eligible = useMemo(() => (draft ? rewardRows(draft) : []), [draft]);
+
+  const pending = useMemo(() => {
+    const payouts = draft?.payoutRequests ?? [];
+    return {
+      approve:
+        eligible.filter((row) => !row.payout).length +
+        payouts.filter((item) => item.status === "submitted").length,
+      pay: payouts.filter((item) => item.status === "approved").length,
+      leads: (draft?.leadRequests ?? []).filter(
+        (item) => item.status === "submitted" || item.status === "paid",
+      ).length,
+    };
+  }, [draft, eligible]);
+
+  const badges: Partial<Record<TabId, number>> = {
+    payouts: pending.approve + pending.pay,
+    leads: pending.leads,
+  };
+
+  const stats: {
+    label: string;
+    value: string;
+    target: TabId;
+    panel?: MemberPanel;
+    alert?: boolean;
+  }[] = draft
+    ? [
+        { label: "Products", value: String(draft.products.length), target: "products" },
+        { label: "Orders", value: String(draft.orders.length), target: "orders" },
+        {
+          label: "Sales",
+          value: formatINR(
+            draft.orders
+              .filter((order) => order.status !== "cancelled" && order.status !== "refunded")
+              .reduce((sum, order) => sum + order.total, 0),
+          ),
+          target: "orders",
+        },
+        { label: "Members", value: String(draft.members.length), target: "members", panel: "members" },
+        {
+          label: "Referrals",
+          value: String(draft.attributions.length),
+          target: "members",
+          panel: "attributions",
+        },
+        {
+          label: "Rewards to approve",
+          value: String(pending.approve),
+          target: "payouts",
+          alert: pending.approve > 0,
+        },
+        { label: "Rewards to pay", value: String(pending.pay), target: "payouts", alert: pending.pay > 0 },
+        { label: "Lead requests", value: String(pending.leads), target: "leads", alert: pending.leads > 0 },
+      ]
+    : [];
 
   const filteredProducts = useMemo(() => {
     if (!draft) return [];
@@ -535,7 +605,7 @@ export default function AdminPage() {
     const response = await fetch("/api/store", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(nextDraft),
+      body: JSON.stringify({ ...nextDraft, base: saveBase() }),
     });
     const data = await response.json();
     setSaving(false);
@@ -551,6 +621,16 @@ export default function AdminPage() {
     return true;
   }
 
+  // Tells the server what was loaded, so Save applies only your own changes.
+  function saveBase() {
+    if (!savedSnapshot) return undefined;
+    const loaded = JSON.parse(savedSnapshot) as StoreConfig;
+    return {
+      orders: loaded.orders,
+      stock: Object.fromEntries(loaded.products.map((product) => [product.id, product.stock])),
+    };
+  }
+
   async function reloadAdminStore() {
     const storeResponse = await fetch("/api/store", { cache: "no-store" });
     const store = await storeResponse.json();
@@ -560,8 +640,34 @@ export default function AdminPage() {
     }
     const { meta: _meta, ...config } = store as StoreConfig & { meta?: unknown };
     const next = normalizeStore(config);
-    setDraft(next);
-    setSavedSnapshot(JSON.stringify(next));
+    if (!editingRef.current) {
+      setDraft(next);
+      setSavedSnapshot(JSON.stringify(next));
+      return;
+    }
+    // Keep unsaved edits. These lists are never changed by Save, so update them anyway.
+    const live = {
+      members: next.members,
+      attributions: next.attributions,
+      payoutRequests: next.payoutRequests,
+      leadPool: next.leadPool,
+      leadRequests: next.leadRequests,
+    };
+    setDraft((current) => current && { ...current, ...live });
+    setSavedSnapshot((current) => JSON.stringify({ ...JSON.parse(current), ...live }));
+  }
+
+  async function adminAction(url: string, method: "POST" | "PATCH", body: object) {
+    setError("");
+    const response = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) setError(data.error || "Action failed");
+    await reloadAdminStore();
+    return response.ok;
   }
 
   function memberLabel(id: string) {
@@ -573,6 +679,8 @@ export default function AdminPage() {
     setTab(next);
     setMenuOpen(false);
     setMessage("");
+    setError("");
+    reloadRef.current();
   }
 
   if (checking) {
@@ -661,6 +769,9 @@ export default function AdminPage() {
   const payoutPage = paginate(draft.payoutRequests, pages.payouts);
   const leadPoolPage = paginate(draft.leadPool, pages.leadPool);
   const leadRequestPage = paginate(draft.leadRequests, pages.leadRequests);
+  const eligiblePage = paginate(eligible, pages.eligible);
+  const memberPhone = (id: string) => draft.members.find((entry) => entry.id === id)?.phone || "";
+  const rewardsReady = draft.referral.rewardsEnabled && draft.referral.rewardAmount > 0;
 
   return (
     <div className="flex min-h-dvh lg:h-dvh lg:overflow-hidden">
@@ -711,7 +822,12 @@ export default function AdminPage() {
               }`}
             >
               <item.icon size={16} />
-              {item.label}
+              <span className="flex-1">{item.label}</span>
+              {Boolean(badges[item.id]) && (
+                <span className="rounded-full bg-red-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                  {badges[item.id]}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -762,6 +878,15 @@ export default function AdminPage() {
             )}
             <button
               type="button"
+              onClick={() => reloadRef.current()}
+              className="btn-outline !px-3 !py-2 text-sm"
+              aria-label="Refresh data"
+              title="Refresh data"
+            >
+              <RefreshCw size={15} />
+            </button>
+            <button
+              type="button"
               onClick={() => save()}
               disabled={saving}
               className="btn-gold !px-4 !py-2 text-sm"
@@ -792,15 +917,22 @@ export default function AdminPage() {
 
           {tab === "overview" && (
             <div className="grid min-h-0 flex-1 gap-4 lg:grid-rows-[auto_minmax(0,1fr)]">
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {stats.map((stat) => (
-                  <div
+                  <button
                     key={stat.label}
-                    className="rounded-3xl border border-white/8 bg-navy-800/45 p-4"
+                    type="button"
+                    onClick={() => {
+                      if (stat.panel) setMemberPanel(stat.panel);
+                      openTab(stat.target);
+                    }}
+                    className={`rounded-3xl border p-4 text-left transition hover:border-gold-500/50 ${
+                      stat.alert ? "border-gold-500/60 bg-gold-500/10" : "border-white/8 bg-navy-800/45"
+                    }`}
                   >
                     <p className="text-xs uppercase tracking-[0.14em] text-muted">{stat.label}</p>
-                    <p className="mt-2 font-display text-3xl text-white sm:text-4xl">{stat.value}</p>
-                  </div>
+                    <p className="mt-1 font-display text-2xl text-white sm:text-3xl">{stat.value}</p>
+                  </button>
                 ))}
               </div>
               <div className="grid min-h-0 gap-4 lg:grid-cols-2">
@@ -1035,6 +1167,7 @@ export default function AdminPage() {
                   <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
                     <tr>
                       <th className="px-3 py-2 font-medium">Order</th>
+                      <th className="px-3 py-2 font-medium">Date</th>
                       <th className="px-3 py-2 font-medium">Customer</th>
                       <th className="px-3 py-2 font-medium">Email</th>
                       <th className="px-3 py-2 font-medium">Total</th>
@@ -1046,6 +1179,9 @@ export default function AdminPage() {
                     {orderPage.rows.map((order) => (
                       <tr key={order.id} className="border-t border-white/8">
                         <td className="px-3 py-2.5 text-white">{order.id}</td>
+                        <td className="px-3 py-2.5">
+                          {new Date(order.createdAt).toLocaleDateString("en-IN")}
+                        </td>
                         <td className="px-3 py-2.5">{order.customerName}</td>
                         <td className="px-3 py-2.5">{order.customerEmail}</td>
                         <td className="px-3 py-2.5">{formatINR(order.total)}</td>
@@ -1712,6 +1848,7 @@ export default function AdminPage() {
                   <table className="w-full min-w-[760px] text-left text-sm">
                     <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
                       <tr>
+                        <th className="px-3 py-2 font-medium">Date</th>
                         <th className="px-3 py-2 font-medium">Referrer</th>
                         <th className="px-3 py-2 font-medium">Joined member</th>
                         <th className="px-3 py-2 font-medium">Code</th>
@@ -1723,8 +1860,17 @@ export default function AdminPage() {
                     <tbody>
                       {attributionPage.rows.map((entry) => (
                         <tr key={entry.id} className="border-t border-white/8">
-                          <td className="px-3 py-2.5">{memberLabel(entry.referrerId)}</td>
-                          <td className="px-3 py-2.5">{memberLabel(entry.referredMemberId)}</td>
+                          <td className="px-3 py-2.5">
+                            {new Date(entry.createdAt).toLocaleDateString("en-IN")}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <p className="text-white">{memberLabel(entry.referrerId)}</p>
+                            <p className="text-xs text-muted">{memberPhone(entry.referrerId)}</p>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <p className="text-white">{memberLabel(entry.referredMemberId)}</p>
+                            <p className="text-xs text-muted">{memberPhone(entry.referredMemberId)}</p>
+                          </td>
                           <td className="px-3 py-2.5">{entry.codeUsed}</td>
                           <td className="px-3 py-2.5">{entry.source}</td>
                           <td className="px-3 py-2.5">{entry.qualified ? "Qualified" : "Pending"}</td>
@@ -1764,66 +1910,212 @@ export default function AdminPage() {
           )}
 
           {tab === "payouts" && (
-            <section className="flex min-h-0 flex-1 flex-col rounded-3xl border border-white/8 bg-navy-800/35">
-              <div className="px-4 py-3 text-sm font-semibold text-white">
-                Payout requests · Admin approval required before payment
+            <div className="flex min-h-0 flex-1 flex-col gap-3">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    ["eligible", `Reached target (${eligible.length})`],
+                    ["requests", `Payout requests (${draft.payoutRequests.length})`],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setRewardPanel(id)}
+                    className={`rounded-full px-4 py-2 text-sm ${
+                      rewardPanel === id ? "bg-gold-500 text-navy-950" : "bg-white/5 text-silver"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
-              <div className="admin-scroll flex-1 px-2">
-                <table className="w-full min-w-[860px] text-left text-sm">
-                  <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">Request</th>
-                      <th className="px-3 py-2 font-medium">Member</th>
-                      <th className="px-3 py-2 font-medium">Amount</th>
-                      <th className="px-3 py-2 font-medium">Bank</th>
-                      <th className="px-3 py-2 font-medium">Status</th>
-                      <th className="px-3 py-2 font-medium">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {payoutPage.rows.map((payout) => (
-                      <tr key={payout.id} className="border-t border-white/8">
-                        <td className="px-3 py-2.5 text-white">{payout.id}</td>
-                        <td className="px-3 py-2.5">{memberLabel(payout.memberId)}</td>
-                        <td className="px-3 py-2.5">{formatINR(payout.amount)}</td>
-                        <td className="px-3 py-2.5">
-                          {payout.bankName} · {payout.ifsc}
-                        </td>
-                        <td className="px-3 py-2.5">{payout.status}</td>
-                        <td className="px-3 py-2.5">
-                          <ActionButtons
-                            onEdit={() => setPayoutEditor(payout)}
-                            onDelete={() =>
-                              setConfirmDelete({
-                                title: "Reject payout",
-                                detail: payout.id,
-                                onConfirm: async () => {
-                                  await fetch("/api/admin/payouts", {
-                                    method: "PATCH",
-                                    headers: { "Content-Type": "application/json" },
-                                    body: JSON.stringify({
-                                      id: payout.id,
-                                      status: "rejected",
-                                    }),
-                                  });
-                                  await reloadAdminStore();
-                                },
-                              })
-                            }
-                          />
-                        </td>
+              <p className="text-xs text-muted">
+                Target: {draft.referral.level1Cap} qualified referrals · Reward:{" "}
+                {formatINR(draft.referral.rewardAmount)}. Send the money from your bank or UPI, then
+                use Mark paid to record the reference.
+              </p>
+              {!rewardsReady && (
+                <p className="rounded-2xl border border-gold-500/30 bg-gold-500/10 px-3 py-2 text-xs text-gold-400">
+                  Approval is locked. In Referral settings, turn Rewards on and set the reward
+                  amount, then press Save.
+                </p>
+              )}
+              {rewardPanel === "eligible" && (
+              <section className="flex min-h-[320px] flex-1 flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
+                <div className="admin-scroll flex-1 px-2 pt-2">
+                  <table className="w-full min-w-[760px] text-left text-sm">
+                    <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Member</th>
+                        <th className="px-3 py-2 font-medium">Referrals</th>
+                        <th className="px-3 py-2 font-medium">Reward</th>
+                        <th className="px-3 py-2 font-medium">Status</th>
+                        <th className="px-3 py-2 font-medium">Actions</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <PaginationBar
-                page={payoutPage.page}
-                totalPages={payoutPage.totalPages}
-                total={payoutPage.total}
-                onPage={(page) => setPage("payouts", page)}
-              />
-            </section>
+                    </thead>
+                    <tbody>
+                      {eligiblePage.rows.length === 0 && (
+                        <tr>
+                          <td className="px-3 py-4 text-muted" colSpan={5}>
+                            No member has reached the target yet.
+                          </td>
+                        </tr>
+                      )}
+                      {eligiblePage.rows.map(({ member, count, payout }) => (
+                        <tr key={member.id} className="border-t border-white/8">
+                          <td className="px-3 py-2.5">
+                            <p className="text-white">{memberLabel(member.id)}</p>
+                            <p className="text-xs text-muted">{member.phone}</p>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {count} / {draft.referral.level1Cap}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {formatINR(payout?.amount ?? draft.referral.rewardAmount)}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {!payout && "Waiting for approval"}
+                            {payout?.status === "submitted" && "Member requested payment"}
+                            {payout?.status === "approved" &&
+                              (payout.accountNumber
+                                ? "Approved, not paid"
+                                : "Approved, waiting for bank details")}
+                            {payout?.status === "paid" && `Paid · ${payout.paymentRef || ""}`}
+                            {payout?.status === "rejected" && "Rejected"}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {(!payout || payout.status === "rejected") && (
+                              <button
+                                type="button"
+                                disabled={!rewardsReady}
+                                className="btn-gold !px-3 !py-1.5 text-xs disabled:opacity-40"
+                                onClick={() =>
+                                  adminAction("/api/admin/payouts", "POST", { memberId: member.id })
+                                }
+                              >
+                                Approve reward
+                              </button>
+                            )}
+                            {payout?.status === "submitted" && (
+                              <button
+                                type="button"
+                                className="btn-gold !px-3 !py-1.5 text-xs"
+                                onClick={() =>
+                                  adminAction("/api/admin/payouts", "PATCH", {
+                                    id: payout.id,
+                                    status: "approved",
+                                  })
+                                }
+                              >
+                                Approve
+                              </button>
+                            )}
+                            {payout?.status === "approved" && (
+                              <button
+                                type="button"
+                                className="btn-gold !px-3 !py-1.5 text-xs"
+                                onClick={() => setPayoutEditor({ ...payout, status: "paid" })}
+                              >
+                                Mark paid
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar
+                  page={eligiblePage.page}
+                  totalPages={eligiblePage.totalPages}
+                  total={eligiblePage.total}
+                  onPage={(page) => setPage("eligible", page)}
+                />
+              </section>
+              )}
+              {rewardPanel === "requests" && (
+              <section className="flex min-h-[320px] flex-1 flex-col rounded-3xl border border-white/8 bg-navy-800/35 lg:min-h-0">
+                <div className="admin-scroll flex-1 px-2 pt-2">
+                  <table className="w-full min-w-[860px] text-left text-sm">
+                    <thead className="sticky top-0 bg-navy-800 text-xs uppercase tracking-[0.12em] text-muted">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">Request</th>
+                        <th className="px-3 py-2 font-medium">Member</th>
+                        <th className="px-3 py-2 font-medium">Amount</th>
+                        <th className="px-3 py-2 font-medium">Bank details</th>
+                        <th className="px-3 py-2 font-medium">Status</th>
+                        <th className="px-3 py-2 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {payoutPage.rows.map((payout) => (
+                        <tr key={payout.id} className="border-t border-white/8">
+                          <td className="px-3 py-2.5 text-white">{payout.id}</td>
+                          <td className="px-3 py-2.5">{memberLabel(payout.memberId)}</td>
+                          <td className="px-3 py-2.5">{formatINR(payout.amount)}</td>
+                          <td className="px-3 py-2.5">
+                            {payout.accountNumber ? (
+                              <>
+                                <p>{payout.fullName} · {payout.bankName}</p>
+                                <p className="text-xs text-muted">
+                                  A/c {payout.accountNumber} · {payout.ifsc}
+                                </p>
+                              </>
+                            ) : (
+                              "Not provided yet"
+                            )}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {payout.status}
+                            {payout.paymentRef ? <p className="text-xs text-muted">{payout.paymentRef}</p> : null}
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                className="rounded-full border border-white/10 px-2.5 py-1 text-xs"
+                                onClick={() => setPayoutEditor(payout)}
+                              >
+                                Review
+                              </button>
+                              {(payout.status === "submitted" || payout.status === "approved") && (
+                                <button
+                                  type="button"
+                                  className="rounded-full border border-red-400/20 px-2.5 py-1 text-xs text-red-300"
+                                  onClick={() =>
+                                    setConfirmDelete({
+                                      title: "Reject reward",
+                                      detail: `${payout.id} · ${memberLabel(payout.memberId)}`,
+                                      confirmLabel: "Reject",
+                                      onConfirm: () => {
+                                        adminAction("/api/admin/payouts", "PATCH", {
+                                          id: payout.id,
+                                          status: "rejected",
+                                        });
+                                      },
+                                    })
+                                  }
+                                >
+                                  Reject
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar
+                  page={payoutPage.page}
+                  totalPages={payoutPage.totalPages}
+                  total={payoutPage.total}
+                  onPage={(page) => setPage("payouts", page)}
+                />
+              </section>
+              )}
+            </div>
           )}
 
           {tab === "leads" && (
@@ -1960,6 +2252,20 @@ export default function AdminPage() {
                                   }}
                                 >
                                   Share leads
+                                </button>
+                              )}
+                              {(request.status === "submitted" || request.status === "paid") && (
+                                <button
+                                  type="button"
+                                  className="rounded-full border border-red-400/20 px-2.5 py-1 text-xs text-red-300"
+                                  onClick={() =>
+                                    adminAction("/api/admin/lead-requests", "PATCH", {
+                                      id: request.id,
+                                      action: "reject",
+                                    })
+                                  }
+                                >
+                                  Reject
                                 </button>
                               )}
                             </div>
@@ -2204,6 +2510,26 @@ export default function AdminPage() {
             <Field label="Email" value={orderEditor.customerEmail} onChange={(value) => setOrderEditor({ ...orderEditor, customerEmail: value })} />
             <Field label="Phone" value={orderEditor.customerPhone || ""} onChange={(value) => setOrderEditor({ ...orderEditor, customerPhone: value })} />
             <Field label="Total" type="number" value={String(orderEditor.total)} onChange={(value) => setOrderEditor({ ...orderEditor, total: Number(value) })} />
+          </div>
+          <div className="mt-3">
+            <Field label="Delivery address" value={orderEditor.address || ""} onChange={(value) => setOrderEditor({ ...orderEditor, address: value })} />
+          </div>
+          <div className="mt-3 rounded-2xl border border-white/10 p-3 text-sm">
+            <p className="text-muted">
+              Placed {new Date(orderEditor.createdAt).toLocaleString("en-IN")} ·{" "}
+              {orderEditor.paymentProvider}
+              {orderEditor.paymentRef ? ` · ${orderEditor.paymentRef}` : ""}
+            </p>
+            {orderEditor.items.map((item) => (
+              <p key={item.productId} className="mt-1 flex justify-between gap-3">
+                <span>{item.name} × {item.qty}</span>
+                <span>{formatINR(item.price * item.qty)}</span>
+              </p>
+            ))}
+            <p className="mt-1 flex justify-between gap-3 text-muted">
+              <span>Shipping</span>
+              <span>{formatINR(orderEditor.shipping)}</span>
+            </p>
           </div>
           <label className="mt-3 block text-sm">
             <span className="text-muted">Status</span>
@@ -2733,26 +3059,23 @@ export default function AdminPage() {
       )}
 
       {payoutEditor && (
-        <EditorModal title="Review payout" onClose={() => setPayoutEditor(null)}>
+        <EditorModal title="Review reward payment" onClose={() => setPayoutEditor(null)}>
           <div className="space-y-3">
             <p className="text-sm text-muted">
               {payoutEditor.id} · {memberLabel(payoutEditor.memberId)} ·{" "}
               {formatINR(payoutEditor.amount)}
             </p>
-            <Field
-              label="Account number"
-              value={payoutEditor.accountNumber}
-              onChange={(value) => setPayoutEditor({ ...payoutEditor, accountNumber: value })}
-            />
+            {error && <p className="text-sm text-red-300">{error}</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Bank name" value={payoutEditor.bankName} onChange={(value) => setPayoutEditor({ ...payoutEditor, bankName: value })} />
+              <Field label="Account number" value={payoutEditor.accountNumber} onChange={(value) => setPayoutEditor({ ...payoutEditor, accountNumber: value })} />
+              <Field label="IFSC" value={payoutEditor.ifsc} onChange={(value) => setPayoutEditor({ ...payoutEditor, ifsc: value })} />
+              <Field label="Payment reference (UTR / UPI)" value={payoutEditor.paymentRef || ""} onChange={(value) => setPayoutEditor({ ...payoutEditor, paymentRef: value })} />
+            </div>
             <Field
               label="Admin remark"
               value={payoutEditor.adminRemark || ""}
               onChange={(value) => setPayoutEditor({ ...payoutEditor, adminRemark: value })}
-            />
-            <Field
-              label="Payment reference"
-              value={payoutEditor.paymentRef || ""}
-              onChange={(value) => setPayoutEditor({ ...payoutEditor, paymentRef: value })}
             />
             <label className="block text-sm">
               <span className="text-muted">Status</span>
@@ -2777,18 +3100,16 @@ export default function AdminPage() {
           <ModalActions
             onCancel={() => setPayoutEditor(null)}
             onSave={async () => {
-              await fetch("/api/admin/payouts", {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  id: payoutEditor.id,
-                  status: payoutEditor.status,
-                  adminRemark: payoutEditor.adminRemark,
-                  paymentRef: payoutEditor.paymentRef,
-                }),
+              const saved = await adminAction("/api/admin/payouts", "PATCH", {
+                id: payoutEditor.id,
+                status: payoutEditor.status,
+                adminRemark: payoutEditor.adminRemark,
+                paymentRef: payoutEditor.paymentRef,
+                bankName: payoutEditor.bankName,
+                accountNumber: payoutEditor.accountNumber,
+                ifsc: payoutEditor.ifsc,
               });
-              setPayoutEditor(null);
-              await reloadAdminStore();
+              if (saved) setPayoutEditor(null);
             }}
           />
         </EditorModal>
@@ -2858,7 +3179,7 @@ export default function AdminPage() {
                 setConfirmDelete(null);
               }}
             >
-              Delete
+              {confirmDelete.confirmLabel || "Delete"}
             </button>
           </div>
         </EditorModal>

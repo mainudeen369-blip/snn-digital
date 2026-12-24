@@ -225,6 +225,8 @@ export async function partnerDashboard(memberId: string) {
     ["submitted", "approved"].includes(entry.status),
   );
   const paidPayout = payouts.find((entry) => entry.status === "paid");
+  // Admin can approve before the member has sent bank details.
+  const needsBankDetails = openPayout?.status === "approved" && !openPayout.accountNumber;
 
   return {
     member: toPublicMember(member),
@@ -237,13 +239,12 @@ export async function partnerDashboard(memberId: string) {
     rewardAmount: config.referral.rewardAmount,
     leadCost: config.referral.leadCost,
     leadRequestsEnabled: config.referral.leadRequestsEnabled,
+    needsBankDetails,
     canRequestPayout:
       config.referral.rewardsEnabled &&
       config.referral.withdrawalsEnabled &&
-      unlocked &&
-      config.referral.rewardAmount > 0 &&
-      !openPayout &&
-      !paidPayout,
+      (needsBankDetails ||
+        (unlocked && config.referral.rewardAmount > 0 && !openPayout && !paidPayout)),
     canRequestLeads:
       config.referral.leadRequestsEnabled && qualifiedCount < config.referral.level1Cap,
     referrals,
@@ -272,6 +273,25 @@ export async function submitPayoutRequest(
     if (!config.referral.rewardsEnabled || !config.referral.withdrawalsEnabled) {
       throw new Error("Reward payouts are not enabled yet");
     }
+    const bank = {
+      fullName: input.fullName.trim() || member.name,
+      phone: input.phone.trim() || member.phone,
+      bankName: input.bankName.trim(),
+      accountNumber: input.accountNumber.trim(),
+      ifsc: input.ifsc.trim().toUpperCase(),
+    };
+    if (!bank.bankName || !bank.accountNumber || !bank.ifsc) {
+      throw new Error("Bank name, account number and IFSC are required");
+    }
+    const approved = config.payoutRequests.find(
+      (entry) =>
+        entry.memberId === memberId && entry.status === "approved" && !entry.accountNumber,
+    );
+    if (approved) {
+      Object.assign(approved, bank);
+      created = approved;
+      return;
+    }
     if (!rewardUnlocked(config, memberId)) {
       throw new Error(`Reward unlocks after ${config.referral.level1Cap} qualified referrals`);
     }
@@ -290,17 +310,10 @@ export async function submitPayoutRequest(
       memberId,
       amount: config.referral.rewardAmount,
       referralCount: qualifiedReferralCount(config, memberId),
-      fullName: input.fullName.trim() || member.name,
-      phone: input.phone.trim() || member.phone,
-      bankName: input.bankName.trim(),
-      accountNumber: input.accountNumber.trim(),
-      ifsc: input.ifsc.trim().toUpperCase(),
+      ...bank,
       status: "submitted",
       createdAt: now(),
     };
-    if (!created.bankName || !created.accountNumber || !created.ifsc) {
-      throw new Error("Bank name, account number and IFSC are required");
-    }
     config.payoutRequests = [created, ...config.payoutRequests];
   });
   if (!created) throw new Error("Could not submit payout request");
@@ -383,24 +396,86 @@ export async function adminSetAttributionQualified(idValue: string, qualified: b
   });
 }
 
+const activePayoutStatuses: PayoutRequest["status"][] = ["submitted", "approved", "paid"];
+
+/** Approve a reward for a member who reached the target but has not requested it. */
+export async function adminApproveReward(memberId: string) {
+  await mutateStore((config) => {
+    const member = config.members.find((entry) => entry.id === memberId);
+    if (!member) throw new Error("Member not found");
+    if (!config.referral.rewardsEnabled) {
+      throw new Error("Turn Rewards on in Referral settings first");
+    }
+    if (config.referral.rewardAmount <= 0) {
+      throw new Error("Set the reward amount in Referral settings first");
+    }
+    if (!rewardUnlocked(config, memberId)) {
+      throw new Error("This member has not reached the referral target");
+    }
+    if (
+      config.payoutRequests.some(
+        (entry) => entry.memberId === memberId && activePayoutStatuses.includes(entry.status),
+      )
+    ) {
+      throw new Error("This member already has a reward request");
+    }
+    config.payoutRequests = [
+      {
+        id: id("PAY"),
+        memberId,
+        amount: config.referral.rewardAmount,
+        referralCount: qualifiedReferralCount(config, memberId),
+        fullName: member.name,
+        phone: member.phone,
+        bankName: "",
+        accountNumber: "",
+        ifsc: "",
+        status: "approved",
+        createdAt: now(),
+        reviewedAt: now(),
+      },
+      ...config.payoutRequests,
+    ];
+  });
+}
+
 export async function adminReviewPayout(
   payoutId: string,
   status: PayoutRequest["status"],
-  adminRemark?: string,
-  paymentRef?: string,
+  changes: Partial<
+    Pick<PayoutRequest, "adminRemark" | "paymentRef" | "bankName" | "accountNumber" | "ifsc">
+  > = {},
 ) {
   await mutateStore((config) => {
-    config.payoutRequests = config.payoutRequests.map((entry) =>
-      entry.id === payoutId
-        ? {
-            ...entry,
-            status,
-            adminRemark: adminRemark ?? entry.adminRemark,
-            paymentRef: paymentRef ?? entry.paymentRef,
-            reviewedAt: now(),
-          }
-        : entry,
-    );
+    const payout = config.payoutRequests.find((entry) => entry.id === payoutId);
+    if (!payout) throw new Error("Payout request not found");
+    if (payout.status === "paid" && status !== "paid") {
+      throw new Error("A paid reward cannot be changed back");
+    }
+    if (
+      activePayoutStatuses.includes(status) &&
+      config.payoutRequests.some(
+        (entry) =>
+          entry.id !== payoutId &&
+          entry.memberId === payout.memberId &&
+          activePayoutStatuses.includes(entry.status),
+      )
+    ) {
+      throw new Error("This member already has another active reward request");
+    }
+    const paymentRef = (changes.paymentRef ?? payout.paymentRef ?? "").trim();
+    if (status === "paid" && !paymentRef) {
+      throw new Error("Enter the bank / UPI payment reference before marking paid");
+    }
+    Object.assign(payout, {
+      status,
+      paymentRef,
+      adminRemark: changes.adminRemark ?? payout.adminRemark,
+      bankName: changes.bankName?.trim() ?? payout.bankName,
+      accountNumber: changes.accountNumber?.trim() ?? payout.accountNumber,
+      ifsc: changes.ifsc?.trim().toUpperCase() ?? payout.ifsc,
+      reviewedAt: now(),
+    });
   });
 }
 

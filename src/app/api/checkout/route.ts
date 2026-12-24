@@ -4,7 +4,7 @@ import {
   resolvePaymentProvider,
   type CheckoutInput,
 } from "@/lib/payments";
-import { getStoreConfig, saveStoreConfig } from "@/lib/store/repository";
+import { getStoreConfig, mutateStore } from "@/lib/store/repository";
 import { shippingAmount, type Order } from "@/lib/store/schema";
 
 export const dynamic = "force-dynamic";
@@ -60,31 +60,31 @@ export async function POST(request: Request) {
       paymentProvider: resolvePaymentProvider(config),
     };
 
-    const nextProducts = config.products.map((product) => {
-      const line = items.find((item) => item.productId === product.id);
-      if (!line) return product;
-      return { ...product, stock: Math.max(0, product.stock - line.qty) };
-    });
+    // Stock is checked again under the store lock in case someone else just bought it.
+    const placeOrder = () =>
+      mutateStore((latest) => {
+        latest.products = latest.products.map((product) => {
+          const line = items.find((item) => item.productId === product.id);
+          if (!line) return product;
+          if (product.stock < line.qty) {
+            throw new Error(`${product.name} does not have enough stock`);
+          }
+          return { ...product, stock: product.stock - line.qty };
+        });
+        latest.orders = [order, ...latest.orders];
+      });
 
     const provider = order.paymentProvider;
     if (provider === "razorpay") {
       const payment = await createRazorpayOrder(order);
       order.paymentRef = payment.razorpayOrderId;
-      await saveStoreConfig({
-        ...config,
-        products: nextProducts,
-        orders: [order, ...config.orders],
-      });
+      await placeOrder();
       return NextResponse.json({ order, payment });
     }
 
     order.status = "paid";
     order.paymentRef = `MOCK-${order.id}`;
-    await saveStoreConfig({
-      ...config,
-      products: nextProducts,
-      orders: [order, ...config.orders],
-    });
+    await placeOrder();
     return NextResponse.json({
       order,
       payment: { provider: "mock", mockPaid: true },

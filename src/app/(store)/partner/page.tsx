@@ -29,9 +29,17 @@ type Dashboard = {
   leadCost: number;
   leadRequestsEnabled: boolean;
   canRequestPayout: boolean;
+  needsBankDetails: boolean;
   canRequestLeads: boolean;
   referrals: { id: string; name: string; date: string; qualified: boolean; source: string }[];
-  payouts: { id: string; amount: number; status: string; createdAt: string; adminRemark?: string }[];
+  payouts: {
+    id: string;
+    amount: number;
+    status: string;
+    createdAt: string;
+    adminRemark?: string;
+    paymentRef?: string;
+  }[];
   leadRequests: {
     id: string;
     quantity: number;
@@ -315,7 +323,7 @@ export default function PartnerPage() {
                 }`}
               >
                 {dashboard.canRequestPayout ? <Wallet size={16} /> : <Lock size={16} />}
-                Request payout
+                {dashboard.needsBankDetails ? "Add bank details" : "Request payout"}
               </button>
             </div>
           </FadeUp>
@@ -344,6 +352,7 @@ export default function PartnerPage() {
               {dashboard.payouts.map((payout) => (
                 <p key={payout.id} className="text-silver/90">
                   {payout.id} · {formatINR(payout.amount)} · {payout.status}
+                  {payout.status === "paid" && payout.paymentRef ? ` · Ref ${payout.paymentRef}` : ""}
                 </p>
               ))}
             </div>

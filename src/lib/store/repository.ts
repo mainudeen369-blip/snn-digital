@@ -15,7 +15,11 @@ function parseStore(value: unknown): StoreConfig {
   return normalizeStore(value);
 }
 
+type Mutator = (config: StoreConfig) => StoreConfig | void;
+
 class FileStore {
+  private queue: Promise<unknown> = Promise.resolve();
+
   private filePath =
     process.env.STORE_FILE || path.join(process.cwd(), ".data", "store.json");
 
@@ -52,6 +56,16 @@ class FileStore {
     await mkdir(path.dirname(this.filePath), { recursive: true });
     await writeFile(this.filePath, JSON.stringify(next, null, 2), "utf8");
     return clone(next);
+  }
+
+  /** One change at a time, so two requests cannot overwrite each other. */
+  mutate(mutator: Mutator) {
+    const run = this.queue.then(async () => {
+      const config = await this.getConfig();
+      return this.saveConfig(mutator(config) || config);
+    });
+    this.queue = run.catch(() => undefined);
+    return run;
   }
 }
 
@@ -143,20 +157,33 @@ class PostgresStore {
     return parseStore(result.rows[0].payload);
   }
 
-  async saveConfig(config: StoreConfig) {
+  /** Locks the store row so two requests cannot overwrite each other. */
+  async mutate(mutator: Mutator) {
     await this.ready;
-    const next = parseStore({
-      ...config,
-      updatedAt: new Date().toISOString(),
-    });
-    await this.pool.query(
-      `INSERT INTO snn_store (id, payload, updated_at)
-       VALUES ($1, $2::jsonb, now())
-       ON CONFLICT (id)
-       DO UPDATE SET payload = EXCLUDED.payload, updated_at = now()`,
-      [STORE_ID, JSON.stringify(next)],
-    );
-    return next;
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(
+        "SELECT payload FROM snn_store WHERE id = $1 FOR UPDATE",
+        [STORE_ID],
+      );
+      const config = parseStore(result.rows[0].payload);
+      const next = parseStore({
+        ...(mutator(config) || config),
+        updatedAt: new Date().toISOString(),
+      });
+      await client.query(
+        "UPDATE snn_store SET payload = $2::jsonb, updated_at = now() WHERE id = $1",
+        [STORE_ID, JSON.stringify(next)],
+      );
+      await client.query("COMMIT");
+      return next;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 }
 
@@ -183,36 +210,22 @@ export async function getStoreConfig() {
   return getStore().getConfig();
 }
 
-export async function saveStoreConfig(config: StoreConfig) {
-  return getStore().saveConfig(config);
-}
-
-export async function mutateStore(
-  mutator: (config: StoreConfig) => StoreConfig | void,
-) {
-  const config = await getStoreConfig();
-  const next = mutator(config) || config;
-  return saveStoreConfig(next);
-}
-
-export async function addStoreOrder(order: Order) {
-  const config = await getStoreConfig();
-  config.orders = [order, ...config.orders];
-  return saveStoreConfig(config);
+export async function mutateStore(mutator: Mutator) {
+  return getStore().mutate(mutator);
 }
 
 export async function updateStoreOrder(orderId: string, patch: Partial<Order>) {
-  const config = await getStoreConfig();
-  config.orders = config.orders.map((order) =>
-    order.id === orderId ? { ...order, ...patch } : order,
-  );
-  return saveStoreConfig(config);
+  return mutateStore((config) => {
+    config.orders = config.orders.map((order) =>
+      order.id === orderId ? { ...order, ...patch } : order,
+    );
+  });
 }
 
 export async function deleteStoreOrder(orderId: string) {
-  const config = await getStoreConfig();
-  config.orders = config.orders.filter((order) => order.id !== orderId);
-  return saveStoreConfig(config);
+  return mutateStore((config) => {
+    config.orders = config.orders.filter((order) => order.id !== orderId);
+  });
 }
 
 export function storeDriver() {
